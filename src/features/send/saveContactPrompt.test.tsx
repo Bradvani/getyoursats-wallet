@@ -203,7 +203,8 @@ it('keeps one transfer screen from actual SDK invocation through a verified resu
  fireEvent.click(await screen.findByTestId('send-confirm-button'));
  const view=await screen.findByTestId('transfer-experience');
  await waitFor(()=>expect(view).toHaveAttribute('data-phase','processing'));
- await waitFor(()=>expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow','50'));
+ await waitFor(()=>expect(screen.getByTestId('transfer-waiting')).toBeVisible());
+ expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
  expect(client.lnurlPay).toHaveBeenCalledOnce();
  finish({payment:{id:'sequence-real-hook-fixture',status:'completed',paymentType:'send',method:'lightning',amount:1000n,fees:1n,timestamp:1700000000}} as Awaited<ReturnType<BreezSdk['lnurlPay']>>);
  await waitFor(()=>expect(view).toHaveAttribute('data-phase','confirmed'));
