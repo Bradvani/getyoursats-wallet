@@ -411,7 +411,8 @@ const SendPaymentDialog: React.FC<SendPaymentDialogProps> = ({
             </div>}
 
             {inTransfer && isOpen && !coveredByScanner && (
-              <TransferExperience operationId={transferId} direction="sent"
+              <TransferExperience operationId={transferId} direction="sent" liveWaiting
+                onCheckStatus={send.pendingPaymentId?()=>{void send.checkPaymentStatus();}:undefined} checkingStatus={send.checkingStatus}
                 phase={send.currentStep==='processing' ? send.transferStage
                   : send.paymentResult==='success'&&send.completedPayment?.status==='completed'&&send.completedPayment.paymentType==='send'?'confirmed'
                   : send.paymentResult==='failure'?'failed':'unknown'}
