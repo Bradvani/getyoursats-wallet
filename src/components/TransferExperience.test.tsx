@@ -79,3 +79,28 @@ describe('progress is evidence, not probability',()=>{
   for(const p of [0,.2,.5,.8,1])expect(bitcoinFill('sent',p)+bitcoinFill('received',p)).toBeCloseTo(1);
  });
 });
+
+describe('outgoing live waiting',()=>{
+ it('keeps slow sends indeterminate without completing or showing 50%',()=>{
+  const props={operationId:id(),direction:'sent' as const,onClose:vi.fn(),liveWaiting:true};
+  const {rerender}=render(<TransferExperience {...props} phase="processing"/>);
+  advance(60000);
+  expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
+  expect(screen.getByTestId('transfer-waiting')).toHaveTextContent('1:00');
+  expect(screen.queryByTestId('transfer-percentage')).toBeNull();
+  expect(screen.getByTestId('sequence-orange-fill')).toHaveAttribute('opacity','0');
+  rerender(<TransferExperience {...props} phase="confirming"/>);
+  expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
+  rerender(<TransferExperience {...props} phase="confirmed" receiptId="slow-send-receipt"/>);
+  advance(1000);
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow','100');
+ });
+ it('offers a status lookup, not a resend, when the outcome is uncertain',()=>{
+  const onCheckStatus=vi.fn();
+  render(<TransferExperience operationId={id()} direction="sent" phase="unknown" liveWaiting onClose={()=>{}} onCheckStatus={onCheckStatus}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Check payment status'}));
+  expect(onCheckStatus).toHaveBeenCalledOnce();
+  expect(screen.queryByTestId('transfer-percentage')).toBeNull();
+  expect(screen.getByTestId('sequence-orange-fill')).toHaveAttribute('opacity','0');
+ });
+});
