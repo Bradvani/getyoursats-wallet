@@ -42,3 +42,12 @@
 .gys-sequence__receipt>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 16px;padding:8px 0;border-top:1px solid currentColor}
 .gys-sequence__receipt dt{color:var(--sequence-muted)}
 .gys-sequence__receipt dd{overflow-wrap:anywhere;max-width:100%}
+
+/* Waiting motion communicates activity, never settlement progress. */
+.gys-sequence__waiting{display:flex;flex-direction:column;align-items:center;gap:12px;width:min(170px,100%);margin-top:12px}
+.gys-sequence__waiting-track{display:block;position:relative;width:118px;height:4px;overflow:hidden;border-radius:4px;background:#ffffff21}
+.gys-sequence__waiting-track i{position:absolute;inset:0 auto 0 0;width:36%;border-radius:inherit;background:var(--sequence-accent);animation:gys-waiting 1.6s ease-in-out infinite alternate}
+@keyframes gys-waiting{from{transform:translateX(0)}to{transform:translateX(178%)}}
+.gys-sequence__status-check{display:block;margin:0 auto 8px}
+.gys-sequence__status-check:disabled{opacity:.6}
+@media(prefers-reduced-motion:reduce){.gys-sequence__waiting-track i{animation:none;transform:translateX(89%)}}
