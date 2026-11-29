@@ -170,7 +170,7 @@ const PaymentDetailsDialog: React.FC<PaymentDetailsDialogProps> = ({ optionalPay
           <PaymentInfoCard>
             {(payment.method==='lightning'||payment.method==='spark')&&!dest&&<div className="gys-receipt-counterparty">
               <span>{isReceive?historyCopy.sender:historyCopy.recipient}</span>
-              <bdi>{recipient || (isReceive?historyCopy.senderUnknown:historyCopy.recipientUnknown)}</bdi>
+              <bdi>{recipient || (isReceive?historyCopy.senderUnknown:payment.details?.type==='lightning'&&payment.details.invoice?historyCopy.invoiceRecipient:historyCopy.recipientUnknown)}</bdi>
             </div>}
             <PaymentInfoRow
               label={t("Amount")}
