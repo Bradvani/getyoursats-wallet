@@ -355,3 +355,28 @@ describe('send authorization presentation', () => {
     expect(result.current.authorizationError).toContain('Payment not sent');
   });
 });
+
+describe('BOLT11 pending receipt reconciliation',()=>{
+ it('checks the exact pending payment and never sends it twice',async()=>{
+  const {client,result}=renderSendPayment(async input=>bolt11Details(input));
+  vi.mocked(client.prepareSendPayment).mockResolvedValueOnce({
+   amount:10n,paymentMethod:{type:'bolt11Invoice',lightningFeeSats:2},
+  } as PrepareSendPaymentResponse);
+  await act(()=>result.current.processInput(BOLT11));
+  const pending=createMockPayment('send',{id:'pending-lightning',status:'pending'});
+  vi.mocked(client.sendPayment).mockResolvedValueOnce({payment:pending});
+  vi.mocked(client.getPayment).mockResolvedValueOnce({payment:pending});
+  await act(()=>result.current.handleSend({type:'bolt11Invoice',preferSpark:false}));
+  expect(result.current.paymentResult).toBe('unknown');
+  expect(result.current.pendingPaymentId).toBe(pending.id);
+  expect(client.getPayment).toHaveBeenCalledWith({paymentId:pending.id});
+  vi.mocked(client.getPayment).mockResolvedValueOnce({payment:createMockPayment('send',{id:'different-payment'})});
+  await act(()=>result.current.checkPaymentStatus());
+  expect(result.current.paymentResult).toBe('unknown');
+  vi.mocked(client.getPayment).mockResolvedValueOnce({payment:{...pending,status:'completed'}});
+  await act(()=>result.current.checkPaymentStatus());
+  expect(result.current.paymentResult).toBe('success');
+  expect(result.current.completedPayment?.id).toBe(pending.id);
+  expect(client.sendPayment).toHaveBeenCalledOnce();
+ });
+});
