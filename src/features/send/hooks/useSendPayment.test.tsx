@@ -409,3 +409,38 @@ describe('delayed BOLT11 settlement',()=>{
   expect(client.sendPayment).toHaveBeenCalledOnce();
  });
 });
+
+describe('settlement event races reproduced from the Blink merchant payment',()=>{
+ it.each(['pending-response','lost-response'] as const)('accepts the matching terminal event before a %s and never regresses',async kind=>{
+  const {client,result,emit}=renderSendPayment(async input=>bolt11Details(input));
+  vi.mocked(client.prepareSendPayment).mockResolvedValueOnce({
+   amount:8532n,paymentMethod:{type:'bolt11Invoice',lightningFeeSats:32},
+  } as PrepareSendPaymentResponse);
+  await act(()=>result.current.processInput(BOLT11));
+  const execution=deferred<Awaited<ReturnType<typeof client.sendPayment>>>();
+  vi.mocked(client.sendPayment).mockReturnValueOnce(execution.promise);
+  let operation!:Promise<void>;
+  act(()=>{operation=result.current.handleSend({type:'bolt11Invoice',preferSpark:false});});
+  const id=result.current.pendingPaymentId!;
+  expect(id).toBeTruthy();
+  expect(client.sendPayment).toHaveBeenCalledWith(expect.objectContaining({idempotencyKey:id}));
+  const pending=createMockPayment('send',{id,amount:8532n,fees:32n,status:'pending'});
+  act(()=>emit({type:'paymentPending',payment:pending}));
+  expect(result.current.transferStage).toBe('confirming');
+  act(()=>emit({type:'paymentSucceeded',payment:createMockPayment('send',{id:'unrelated'})}));
+  expect(result.current.paymentResult).toBeNull();
+  act(()=>emit({type:'paymentSucceeded',payment:{...pending,status:'completed'}}));
+  expect(result.current.currentStep).toBe('result');
+  expect(result.current.paymentResult).toBe('success');
+  expect(result.current.completedPayment?.amount).toBe(8532n);
+  expect(result.current.completedPayment?.fees).toBe(32n);
+  await act(async()=>{
+   if(kind==='pending-response')execution.resolve({payment:pending});
+   else execution.reject(new Error('Response lost after settlement'));
+   await operation;
+  });
+  expect(result.current.paymentResult).toBe('success');
+  expect(result.current.pendingPaymentId).toBeNull();
+  expect(client.sendPayment).toHaveBeenCalledOnce();
+ });
+});
