@@ -1,7 +1,7 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { InputType, PrepareSendPaymentResponse } from '@breeztech/breez-sdk-spark';
+import type { InputType, PrepareSendPaymentResponse, SdkEvent } from '@breeztech/breez-sdk-spark';
 import { WalletProvider } from '@/contexts/WalletContext';
 import { FiatDataProvider } from '@/contexts/FiatDataContext';
 import { StableBalanceProvider } from '@/contexts/StableBalanceContext';
@@ -41,14 +41,16 @@ const bolt11Details = (input: string) =>
 
 function renderSendPayment(parse: (input: string) => Promise<InputType>) {
   const client = createMockClient({ parse: vi.fn().mockImplementation(parse) } as never);
+  const subscribers=new Set<(event:SdkEvent)=>void>();
+  const subscribeToSdkEvents=(handler:(event:SdkEvent)=>void)=>{subscribers.add(handler);return ()=>{subscribers.delete(handler);};};
   const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <WalletProvider client={client} isConnected>
+    <WalletProvider client={client} isConnected subscribeToSdkEvents={subscribeToSdkEvents}>
       <FiatDataProvider>
         <StableBalanceProvider>{children}</StableBalanceProvider>
       </FiatDataProvider>
     </WalletProvider>
   );
-  return { client, ...renderHook(() => useSendPayment(), { wrapper }) };
+  return { client, emit:(event:SdkEvent)=>subscribers.forEach(handler=>handler(event)), ...renderHook(() => useSendPayment(), { wrapper }) };
 }
 
 function deferred<T>() {
@@ -354,4 +356,91 @@ describe('send authorization presentation', () => {
     expect(result.current.paymentResult).toBeNull();
     expect(result.current.authorizationError).toContain('Payment not sent');
   });
+});
+
+describe('BOLT11 pending receipt reconciliation',()=>{
+ it('checks the exact pending payment and never sends it twice',async()=>{
+  const {client,result}=renderSendPayment(async input=>bolt11Details(input));
+  vi.mocked(client.prepareSendPayment).mockResolvedValueOnce({
+   amount:10n,paymentMethod:{type:'bolt11Invoice',lightningFeeSats:2},
+  } as PrepareSendPaymentResponse);
+  await act(()=>result.current.processInput(BOLT11));
+  let pending!:ReturnType<typeof createMockPayment>;
+  vi.mocked(client.sendPayment).mockImplementationOnce(async request=>{
+   pending=createMockPayment('send',{id:request.idempotencyKey!,status:'pending'});
+   vi.mocked(client.getPayment).mockResolvedValueOnce({payment:pending});
+   return {payment:pending};
+  });
+  await act(()=>result.current.handleSend({type:'bolt11Invoice',preferSpark:false}));
+  expect(result.current.paymentResult).toBe('unknown');
+  expect(result.current.pendingPaymentId).toBe(pending.id);
+  expect(client.getPayment).toHaveBeenCalledWith({paymentId:pending.id});
+  vi.mocked(client.getPayment).mockResolvedValueOnce({payment:createMockPayment('send',{id:'different-payment'})});
+  await act(()=>result.current.checkPaymentStatus());
+  expect(result.current.paymentResult).toBe('unknown');
+  vi.mocked(client.getPayment).mockResolvedValueOnce({payment:{...pending,status:'completed'}});
+  await act(()=>result.current.checkPaymentStatus());
+  expect(result.current.paymentResult).toBe('success');
+  expect(result.current.completedPayment?.id).toBe(pending.id);
+  expect(client.sendPayment).toHaveBeenCalledOnce();
+ });
+});
+
+describe('delayed BOLT11 settlement',()=>{
+ it('automatically completes a pending receipt on the matching event even if the send response was lost',async()=>{
+  const {client,result,emit}=renderSendPayment(async input=>bolt11Details(input));
+  vi.mocked(client.prepareSendPayment).mockResolvedValueOnce({
+   amount:10n,paymentMethod:{type:'bolt11Invoice',lightningFeeSats:2},
+  } as PrepareSendPaymentResponse);
+  await act(()=>result.current.processInput(BOLT11));
+  vi.mocked(client.sendPayment).mockRejectedValueOnce(new Error('Transport closed after submission'));
+  await act(()=>result.current.handleSend({type:'bolt11Invoice',preferSpark:false}));
+  const id=result.current.pendingPaymentId;
+  expect(id).toBeTruthy();
+  expect(result.current.paymentResult).toBe('unknown');
+  expect(client.sendPayment).toHaveBeenCalledWith(expect.objectContaining({idempotencyKey:id}));
+  act(()=>emit({type:'paymentSucceeded',payment:createMockPayment('send',{id:'unrelated'})}));
+  expect(result.current.paymentResult).toBe('unknown');
+  act(()=>emit({type:'paymentSucceeded',payment:createMockPayment('receive',{id:id!})}));
+  expect(result.current.paymentResult).toBe('unknown');
+  act(()=>emit({type:'paymentSucceeded',payment:createMockPayment('send',{id:id!})}));
+  expect(result.current.paymentResult).toBe('success');
+  expect(result.current.completedPayment?.id).toBe(id);
+  expect(client.sendPayment).toHaveBeenCalledOnce();
+ });
+});
+
+describe('settlement event races reproduced from the Blink merchant payment',()=>{
+ it.each(['pending-response','lost-response'] as const)('accepts the matching terminal event before a %s and never regresses',async kind=>{
+  const {client,result,emit}=renderSendPayment(async input=>bolt11Details(input));
+  vi.mocked(client.prepareSendPayment).mockResolvedValueOnce({
+   amount:8532n,paymentMethod:{type:'bolt11Invoice',lightningFeeSats:32},
+  } as PrepareSendPaymentResponse);
+  await act(()=>result.current.processInput(BOLT11));
+  const execution=deferred<Awaited<ReturnType<typeof client.sendPayment>>>();
+  vi.mocked(client.sendPayment).mockReturnValueOnce(execution.promise);
+  let operation!:Promise<void>;
+  act(()=>{operation=result.current.handleSend({type:'bolt11Invoice',preferSpark:false});});
+  const id=result.current.pendingPaymentId!;
+  expect(id).toBeTruthy();
+  expect(client.sendPayment).toHaveBeenCalledWith(expect.objectContaining({idempotencyKey:id}));
+  const pending=createMockPayment('send',{id,amount:8532n,fees:32n,status:'pending'});
+  act(()=>emit({type:'paymentPending',payment:pending}));
+  expect(result.current.transferStage).toBe('confirming');
+  act(()=>emit({type:'paymentSucceeded',payment:createMockPayment('send',{id:'unrelated'})}));
+  expect(result.current.paymentResult).toBeNull();
+  act(()=>emit({type:'paymentSucceeded',payment:{...pending,status:'completed'}}));
+  expect(result.current.currentStep).toBe('result');
+  expect(result.current.paymentResult).toBe('success');
+  expect(result.current.completedPayment?.amount).toBe(8532n);
+  expect(result.current.completedPayment?.fees).toBe(32n);
+  await act(async()=>{
+   if(kind==='pending-response')execution.resolve({payment:pending});
+   else execution.reject(new Error('Response lost after settlement'));
+   await operation;
+  });
+  expect(result.current.paymentResult).toBe('success');
+  expect(result.current.pendingPaymentId).toBeNull();
+  expect(client.sendPayment).toHaveBeenCalledOnce();
+ });
 });

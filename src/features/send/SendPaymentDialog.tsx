@@ -411,14 +411,15 @@ const SendPaymentDialog: React.FC<SendPaymentDialogProps> = ({
             </div>}
 
             {inTransfer && isOpen && !coveredByScanner && (
-              <TransferExperience operationId={transferId} direction="sent"
+              <TransferExperience operationId={transferId} direction="sent" liveWaiting
+                onCheckStatus={send.pendingPaymentId?()=>{void send.checkPaymentStatus();}:undefined} checkingStatus={send.checkingStatus}
                 phase={send.currentStep==='processing' ? send.transferStage
                   : send.paymentResult==='success'&&send.completedPayment?.status==='completed'&&send.completedPayment.paymentType==='send'?'confirmed'
                   : send.paymentResult==='failure'?'failed':'unknown'}
                 receiptId={send.completedPayment?.id}
                 amount={send.completedPayment?.status==='completed'?displayPaymentAmount(send.completedPayment):undefined}
                 fiatAmount={send.completedPayment?.status==='completed'?<PaymentFiatAmount payment={send.completedPayment}/>:undefined}
-                receipt={send.completedPayment?.status==='completed'?<PaymentReceiptSummary payment={send.completedPayment} destination={getSendLightningAddress(send.paymentInput)??destination?.details.address}/>:undefined}
+                receipt={send.completedPayment?.status==='completed'?<PaymentReceiptSummary payment={send.completedPayment} invoicePayment={send.paymentInput?.parsedInput.type==='bolt11Invoice'} destination={getSendLightningAddress(send.paymentInput)??destination?.details.address}/>:undefined}
                 error={send.error} onClose={handleClose}/>
             )}
             </>}
