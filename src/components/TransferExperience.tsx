@@ -8,7 +8,7 @@ import {bitcoinFill,finalFillProgress,isInterrupted,type TransferPhase,type Tran
 import {contourPoint} from '../utils/transferContours';
 import './transferSequence.css';
 
-type Props={operationId:string;direction:TransferDirection;phase:TransferPhase;receiptId?:string;amount?:ReactNode;fiatAmount?:ReactNode;error?:string|null;onClose:()=>void;children?:ReactNode;receipt?:ReactNode};
+type Props={operationId:string;direction:TransferDirection;phase:TransferPhase;receiptId?:string;amount?:ReactNode;fiatAmount?:ReactNode;error?:string|null;onClose:()=>void;children?:ReactNode;receipt?:ReactNode;liveWaiting?:boolean;onCheckStatus?:()=>void;checkingStatus?:boolean};
 function pathAt(progress:number,layer:number,width:number,height:number,cx:number,cy:number,size:number){
  const p=Math.max(0,Math.min(1,progress));
  const w=size+(width+36-size)*p,h=size+(height+36-size)*p;
@@ -25,10 +25,19 @@ function pathAt(progress:number,layer:number,width:number,height:number,cx:numbe
  return points.join(' ')+'Z';
 }
 /** One payment screen owns pending, confirmation and interruption. No UI timer changes SDK state. */
-export default function TransferExperience({operationId,direction,phase:requestedPhase,receiptId,amount,fiatAmount,error,onClose,children,receipt}:Props){
+export default function TransferExperience({operationId,direction,phase:requestedPhase,receiptId,amount,fiatAmount,error,onClose,children,receipt,liveWaiting=false,onCheckStatus,checkingStatus=false}:Props){
  const phase=requestedPhase==='confirmed'&&!receiptId?'unknown':requestedPhase;
  const {language}=usePresentation();const copy=TRANSFER_SEQUENCE_COPY[language];
  const sequence=useTransferSequence(direction,operationId,phase,receiptId);
+ const waiting=liveWaiting&&(phase==='processing'||phase==='confirming');
+ const [elapsed,setElapsed]=useState(0);
+ useEffect(()=>{
+  if(!waiting)return;
+  const started=Date.now();
+  const timer=window.setInterval(()=>setElapsed(Math.floor((Date.now()-started)/1000)),1000);
+  return()=>window.clearInterval(timer);
+ },[waiting,operationId]);
+ const clock=`${Math.floor(elapsed/60)}:${String(elapsed%60).padStart(2,'0')}`;
  const logo=useRef<SVGSVGElement>(null),surface=useRef<HTMLElement>(null),close=useRef<HTMLButtonElement>(null);
  const latestClose=useRef(onClose);useLayoutEffect(()=>{latestClose.current=onClose;},[onClose]);
  const id=useId().replace(/:/g,'');
@@ -78,12 +87,15 @@ export default function TransferExperience({operationId,direction,phase:requeste
     {fiatAmount&&<div className="gys-sequence__fiat">{fiatAmount}</div>}
    </div>}
    <h2 id={`${id}-title`} role={interrupted?'alert':undefined}>{title}</h2>
-   <div className="gys-sequence__evidence" role="progressbar" aria-label={interrupted?copy.lastStep:copy.steps}
+   {waiting?<div className="gys-sequence__waiting" role="progressbar" aria-label={title} data-testid="transfer-waiting">
+    <span className="gys-sequence__waiting-track" aria-hidden="true"><i/></span>
+    <span className="gys-sequence__caption">{clock}</span>
+   </div>:liveWaiting&&interrupted?null:<div className="gys-sequence__evidence" role="progressbar" aria-label={interrupted?copy.lastStep:copy.steps}
     aria-valuemin={0} aria-valuemax={100} aria-valuenow={sequence.percent} aria-valuetext={`${sequence.percent}% · ${title}`}>
     <span className="gys-sequence__percent" data-testid="transfer-percentage">{sequence.percent}<span>%</span></span>
     <span className="gys-sequence__caption">{interrupted?copy.lastStep:copy.steps}</span>
     <div className="gys-sequence__steps" aria-hidden="true">{[25,50,75,100].map(n=><i key={n} data-done={sequence.percent>=n}/>)}</div>
-   </div>
+   </div>}
    {phase==='confirmed'&&receipt}
    {interrupted&&<div id={`${id}-description`} className="gys-sequence__description">
     <p>{phase==='unknown'?copy.unknownBody:copy.failedBody}</p>
@@ -91,6 +103,7 @@ export default function TransferExperience({operationId,direction,phase:requeste
    </div>}
   </div>
   <footer className="gys-sequence__footer">
+   {phase==='unknown'&&onCheckStatus&&<button type="button" className="gys-sequence__close gys-sequence__status-check" disabled={checkingStatus} onClick={onCheckStatus}>{checkingStatus?copy.confirming:copy.checkStatus}</button>}
    <button ref={close} type="button" className="gys-sequence__close" onClick={onClose}>{phase==='confirmed'?copy.done:copy.returnWallet}</button>
    {children&&<div className="gys-sequence__studio">{children}</div>}
   </footer>
