@@ -127,6 +127,7 @@ export function useSendPayment(): UseSendPaymentReturn {
   const [pendingPaymentId,setPendingPaymentId]=useState<string|null>(null);
   const [checkingStatus,setCheckingStatus]=useState(false);
   const statusCheckActive=useRef(false);
+  const reconciledPaymentId=useRef<string|null>(null);
   const [amountFixed, setAmountFixed] = useState(false);
   const [tokenIdentifier, setTokenIdentifier] = useState<string | null>(null);
 
@@ -657,8 +658,9 @@ export function useSendPayment(): UseSendPaymentReturn {
   // Events and read-only lookups converge on the same exact outgoing receipt.
   // An unrelated send, receive, or nonterminal record never completes this flow.
   const reconcilePayment=useCallback((payment:Payment)=>{
-    if(!pendingPaymentId||payment.id!==pendingPaymentId||payment.paymentType!=='send')return;
+    if(!pendingPaymentId||payment.id!==pendingPaymentId||payment.paymentType!=='send'||reconciledPaymentId.current===payment.id)return;
     if(payment.status!=='completed'&&payment.status!=='failed')return;
+    reconciledPaymentId.current=payment.id;
     setPaymentResult(payment.status==='completed'?'success':'failure');
     setCompletedPayment(payment.status==='completed'?payment:null);
     setPendingPaymentId(null);
