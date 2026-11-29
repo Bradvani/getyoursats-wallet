@@ -2,10 +2,10 @@ import {notifyPaymentFeedback} from '@/utils/transferHaptics';
 import {classifyLookupFailure} from '@/getyoursats/lookupFailure';
 import {trustCopy} from '@/getyoursats/trustCopy';
 import {paymentOutcome,type PaymentExecutionResult} from '@/getyoursats/paymentOutcome';
-import { useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
+import { useState, useCallback, useMemo, useRef, useLayoutEffect, useEffect } from 'react';
 import type { Payment, PrepareSendPaymentResponse, FeePolicy, SendPaymentOptions, SdkEvent, ConversionOptions, InputType } from '@breeztech/breez-sdk-spark';
 import type { SendInput } from '@/types/domain';
-import { useWallet, useWalletInfo } from '../../../contexts/WalletContext';
+import { useWallet, useWalletInfo, useSdkEvents } from '../../../contexts/WalletContext';
 import { useStableBalance } from '../../../contexts/StableBalanceContext';
 import { getTokenBalance } from '../../../utils/tokenFormatting';
 import { logger, LogCategory } from '@/services/logger';
@@ -102,6 +102,7 @@ async function readSendStatus(wallet:ReturnType<typeof useWallet>,id:string):Pro
 
 export function useSendPayment(): UseSendPaymentReturn {
   const wallet = useWallet();
+  const subscribeToSdkEvents=useSdkEvents();
   const executionStarted = useRef(false);
   const inputGeneration = useRef(0);
   const preparedIdempotencyKey = useRef<string|undefined>(undefined);
@@ -503,10 +504,18 @@ export function useSendPayment(): UseSendPaymentReturn {
     try {
       if (authorizationCancelled.current) throw new SendAuthorizationError('cancelled');
       setTransferStage('processing');
-      const request = { prepareResponse, options,
-        ...(directIntent?{idempotencyKey:directIntent.id}:{}) };
-      const directRecipient = paymentInput?.directRecipient;
       const isBolt11=prepareResponse.paymentMethod.type==='bolt11Invoice';
+      // The vendored SDK supports a caller-generated ID for BTC sends, not
+      // conversion-funded sends. Keep the exact ID even if the response is lost.
+      const bolt11Id=isBolt11&&!hasConversion?crypto.randomUUID():undefined;
+      if(bolt11Id)setPendingPaymentId(bolt11Id);
+      const idempotencyKey=directIntent?.id??bolt11Id;
+      const sendOptions=options?.type==='bolt11Invoice'
+        ? {...options,completionTimeoutSecs:10}
+        : options;
+      const request = { prepareResponse, options:sendOptions,
+        ...(idempotencyKey?{idempotencyKey}:{}) };
+      const directRecipient = paymentInput?.directRecipient;
       if(isBolt11)logger.info(LogCategory.PAYMENT,'BOLT11 route selected',{
         preferSpark:options?.type==='bolt11Invoice'&&options.preferSpark===true,
       });
@@ -522,16 +531,18 @@ export function useSendPayment(): UseSendPaymentReturn {
           } catch { throw new SendAuthorizationError('changed'); }
         })
         : await wallet.sendPayment(request);
+      if(bolt11Id&&outcome?.payment?.id!==bolt11Id)throw new Error('Check payment history before sending again.');
       if(isBolt11&&outcome?.payment?.status==='pending'&&outcome.payment.paymentType==='send'&&outcome.payment.id){
         const id=outcome.payment.id;
         setPendingPaymentId(id);
         setTransferStage('confirming');
         const settled=await readSendStatus(wallet,id);
-        if(settled&&settled.status!=='pending'){
+        if(settled&&(settled.status==='completed'||settled.status==='failed')){
           outcome={...outcome,payment:settled};
           setPendingPaymentId(null);
         }
       }
+      if(isBolt11&&(outcome?.payment?.status==='completed'||outcome?.payment?.status==='failed'))setPendingPaymentId(null);
       if(isBolt11&&outcome?.payment)logger.info(LogCategory.PAYMENT,'BOLT11 payment result',{
         status:outcome.payment.status,actualFeeSats:outcome.payment.fees.toString(),
       });
@@ -547,6 +558,7 @@ export function useSendPayment(): UseSendPaymentReturn {
       if (isSendAuthorizationError(err)) {
         // This typed refusal guarantees the underlying SDK was never called.
         if (directIntent) await finishGysPaymentIntent(directIntent.identity, directIntent.id);
+        setPendingPaymentId(null);
         authorizationFailed = true;
         executionStarted.current = false;
         const copy = sendAuthorizationCopy(getAppLanguage());
@@ -642,7 +654,18 @@ export function useSendPayment(): UseSendPaymentReturn {
     }
   }, [wallet]);
 
-  // Only read the exact SDK payment ID. A lookup never retries a transfer.
+  // Events and read-only lookups converge on the same exact outgoing receipt.
+  // An unrelated send, receive, or nonterminal record never completes this flow.
+  const reconcilePayment=useCallback((payment:Payment)=>{
+    if(!pendingPaymentId||payment.id!==pendingPaymentId||payment.paymentType!=='send')return;
+    if(payment.status!=='completed'&&payment.status!=='failed')return;
+    setPaymentResult(payment.status==='completed'?'success':'failure');
+    setCompletedPayment(payment.status==='completed'?payment:null);
+    setPendingPaymentId(null);
+    logger.info(LogCategory.PAYMENT,'BOLT11 status reconciled',{status:payment.status,actualFeeSats:payment.fees.toString()});
+    notifyPaymentFeedback(payment.status==='completed'?'success':'error',payment.id,'sent');
+  },[pendingPaymentId]);
+
   const checkPaymentStatus=useCallback(async()=>{
     if(!pendingPaymentId||statusCheckActive.current)return;
     statusCheckActive.current=true;
@@ -650,18 +673,31 @@ export function useSendPayment(): UseSendPaymentReturn {
     const generation=inputGeneration.current;
     try{
       const payment=await readSendStatus(wallet,pendingPaymentId);
-      if(generation!==inputGeneration.current||!payment||payment.status==='pending')return;
-      if(payment.status!=='completed'&&payment.status!=='failed')return;
-      setPaymentResult(payment.status==='completed'?'success':'failure');
-      setCompletedPayment(payment.status==='completed'?payment:null);
-      setPendingPaymentId(null);
-      logger.info(LogCategory.PAYMENT,'BOLT11 status reconciled',{status:payment.status,actualFeeSats:payment.fees.toString()});
-      notifyPaymentFeedback(payment.status==='completed'?'success':'error',payment.id,'sent');
+      if(generation===inputGeneration.current&&payment)reconcilePayment(payment);
     }finally{
       statusCheckActive.current=false;
       if(generation===inputGeneration.current)setCheckingStatus(false);
     }
-  },[wallet,pendingPaymentId]);
+  },[wallet,pendingPaymentId,reconcilePayment]);
+
+  // A delayed SDK event may arrive after sendPayment returned pending or threw.
+  // Poll briefly as a fallback for events missed while the dialog was transitioning.
+  // Continue listening after polling ends; never submit a second payment.
+  useEffect(()=>{
+    if(currentStep!=='result'||paymentResult!=='unknown'||!pendingPaymentId)return;
+    let active=true;
+    const unsubscribe=subscribeToSdkEvents(event=>{
+      if(active&&(event.type==='paymentSucceeded'||event.type==='paymentFailed'))reconcilePayment(event.payment);
+    });
+    let polls=0;
+    const timer=window.setInterval(()=>{
+      if(++polls>20){window.clearInterval(timer);return;}
+      void checkPaymentStatus();
+    },3000);
+    const onResume=()=>{if(document.visibilityState==='visible')void checkPaymentStatus();};
+    document.addEventListener('visibilitychange',onResume);
+    return()=>{active=false;unsubscribe();window.clearInterval(timer);document.removeEventListener('visibilitychange',onResume);};
+  },[currentStep,paymentResult,pendingPaymentId,subscribeToSdkEvents,reconcilePayment,checkPaymentStatus]);
 
   const reset = useCallback(() => {
     // Recipient changes can cancel lookups, never an authorized payment.
