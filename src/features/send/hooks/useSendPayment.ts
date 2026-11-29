@@ -552,7 +552,7 @@ export function useSendPayment(): UseSendPaymentReturn {
       if(isBolt11)logger.info(LogCategory.PAYMENT,'BOLT11 route selected',{
         preferSpark:options?.type==='bolt11Invoice'&&options.preferSpark===true,
       });
-      let outcome = directRecipient && requiresSendAuthorization(wallet)
+      const outcome = directRecipient && requiresSendAuthorization(wallet)
         ? await sendPaymentWithValidation(wallet, request, async () => {
           // The OS prompt can outlive the original lookup. Check again after
           // authorization, immediately before the underlying SDK can send.
