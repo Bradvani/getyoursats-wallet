@@ -1,6 +1,9 @@
 name: SDK Update Check
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sdk-update-check.yml']
   schedule:
     - cron: '0 9 * * *'
   workflow_dispatch:
