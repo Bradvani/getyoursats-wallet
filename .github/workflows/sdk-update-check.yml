@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/sdk-update-check.yml']
+  pull_request:
+    paths: ['.github/workflows/sdk-update-check.yml']
   schedule:
     - cron: '0 9 * * *'
   workflow_dispatch:
@@ -15,9 +17,8 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
-concurrency: sdk-update-check
+concurrency: sdk-update-check-${{ github.ref }}
 
 jobs:
   check:
@@ -27,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check for update and create issue
+      - name: Compare SDK and publish update summary
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -43,6 +44,7 @@ jobs:
           [[ "$LATEST" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::No stable SDK version found"; exit 1; }
           echo "Current: $CURRENT, Latest: $LATEST"
 
+          printf '## Breez SDK check\n\nCurrent: %s  \nLatest stable: %s\n\n' "$CURRENT" "$LATEST" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$CURRENT" == file:* ]]; then
             # Vendored tarball builds are stamped 0.1.0, so compare by source
             # commit instead: vendor/SOURCE_COMMIT holds the spark-sdk sha the
@@ -51,7 +53,7 @@ jobs:
             SRC=$(cat vendor/SOURCE_COMMIT 2>/dev/null || true)
             if [ -n "$SRC" ]; then
               STATUS=$(gh api "repos/breez/spark-sdk/compare/$LATEST...$SRC" --jq .status 2>/dev/null || echo unknown)
-              echo "Vendored source $SRC vs tag $LATEST: $STATUS"
+              echo "Vendored source $SRC vs tag $LATEST: $STATUS" | tee -a "$GITHUB_STEP_SUMMARY"
               if [ "$STATUS" = "ahead" ] || [ "$STATUS" = "identical" ]; then
                 echo "Vendored build already contains $LATEST."; exit 0
               fi
@@ -88,27 +90,6 @@ jobs:
           Update \`@breeztech/breez-sdk-spark\` in \`package.json\` to \`$LATEST\`, run \`npm install\`, then fix any type errors (\`npx tsc --noEmit\`) and test failures (\`npm test\`)."
           fi
 
-          # Dedup by version across open AND closed issues: a closed issue for
-          # the same version was already seen and handled or dismissed.
-          COUNT=$(gh issue list --label sdk-upgrade --state all --search "$LATEST in:title" --json number --jq 'length')
-          [ "$COUNT" -gt 0 ] && echo "Issue for $LATEST already exists." && exit 0
-
-          if ! gh label list --search sdk-upgrade --json name --jq '.[].name' | grep -Fxq sdk-upgrade; then
-            gh label create sdk-upgrade --color F7931A
-          fi
-
-          NEW=$(gh issue create \
-            --title "chore: upgrade @breeztech/breez-sdk-spark to $LATEST" \
-            --label "sdk-upgrade" \
-            --body "$BODY")
-          NEW=${NEW##*/}
-
-          # Only the newest version is worth upgrading to, so the older asks
-          # close instead of piling up. Matched on this check's own title, not
-          # on the label alone, so an issue a person filed stays open. Titles
-          # come from the API rather than the search index, which lags.
-          gh issue list --label sdk-upgrade --state open --json number,title \
-            --jq ".[] | select(.title | startswith(\"chore: upgrade @breeztech/breez-sdk-spark to\")) | select(.number != $NEW) | .number" |
-          while read -r OLD; do
-            gh issue close "$OLD" --reason "not planned" --comment "Superseded by #$NEW."
-          done
+          # GitHub Issues is disabled. Leave the update in the run record for maintenance.
+          echo "::notice title=Breez SDK update available::Review stable release $LATEST"
+          printf '\n### Update available\n\n%s\n' "$BODY" >> "$GITHUB_STEP_SUMMARY"
