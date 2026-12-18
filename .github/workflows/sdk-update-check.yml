@@ -1,6 +1,9 @@
 name: SDK Update Check
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sdk-update-check.yml']
   schedule:
     - cron: '0 9 * * *'
   workflow_dispatch:
@@ -12,23 +15,21 @@ on:
 
 permissions:
   contents: read
+  issues: write
+
+concurrency: sdk-update-check
 
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      # App-minted token instead of a PAT: the app key never expires.
-      - uses: actions/create-github-app-token@v2
-        id: app-token
+      - uses: actions/checkout@v6
         with:
-          app-id: ${{ vars.SDK_CHECK_APP_ID }}
-          private-key: ${{ secrets.SDK_CHECK_APP_KEY }}
+          persist-credentials: false
 
       - name: Check for update and create issue
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
@@ -39,6 +40,7 @@ jobs:
             console.log(v.filter(x => /^\d+\.\d+\.\d+$/.test(x)).pop());
           ")
 
+          [[ "$LATEST" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::No stable SDK version found"; exit 1; }
           echo "Current: $CURRENT, Latest: $LATEST"
 
           if [[ "$CURRENT" == file:* ]]; then
@@ -54,6 +56,11 @@ jobs:
                 echo "Vendored build already contains $LATEST."; exit 0
               fi
             fi
+
+            case "${STATUS:-unknown}" in
+              behind|diverged) ;;
+              *) echo "::error::Unable to verify vendored SDK ancestry"; exit 1 ;;
+            esac
 
             BODY="\`package.json\` points at a vendored tarball (\`$CURRENT\`) and npm has a stable release \`$LATEST\` that the vendored build does not contain (source commit: \`${SRC:-unknown}\`).
 
@@ -85,6 +92,10 @@ jobs:
           # the same version was already seen and handled or dismissed.
           COUNT=$(gh issue list --label sdk-upgrade --state all --search "$LATEST in:title" --json number --jq 'length')
           [ "$COUNT" -gt 0 ] && echo "Issue for $LATEST already exists." && exit 0
+
+          if ! gh label list --search sdk-upgrade --json name --jq '.[].name' | grep -Fxq sdk-upgrade; then
+            gh label create sdk-upgrade --color F7931A
+          fi
 
           NEW=$(gh issue create \
             --title "chore: upgrade @breeztech/breez-sdk-spark to $LATEST" \
