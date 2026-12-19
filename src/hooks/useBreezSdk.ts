@@ -102,13 +102,27 @@ async function initSdkLogging() {
 // Types
 // ============================================
 
+function nativeUnlockMessage(error: unknown): string {
+  if (error instanceof SecureStorageError) {
+    switch (error.code) {
+      case 'KEY_INVALIDATED':
+        return 'Your device can no longer unlock this wallet. Check your recovery backup before erasing any data.';
+      case 'NO_STORED_SEED':
+        return 'The selected wallet is unavailable. Try again and check your backup before resetting this device.';
+      case 'BIOMETRIC_NOT_ENROLLED':
+        return 'Biometric authentication is not set up on this device.';
+    }
+  }
+  return 'Could not reconnect. Please try again.';
+}
+
 /**
  * Coarse-grained state machine for startup / lock screen routing:
  * - `'loading'`: mount, auto-reconnect in progress (spinner).
  * - `'no-wallet'`: no credentials persisted (welcome / onboarding).
  * - `'native-unlocking'`: auth ceremony in flight (biometric on native,
  *   WebAuthn on web). Router shows branded UnlockingPage placeholder.
- * - `'native-locked'`: biometric cancelled or locked out (interactive
+ * - `'native-locked'`: unlock cancelled or failed (interactive
  *   UnlockPage with retry + re-onboard escape).
  * - `'connected'`: SDK is connected to a wallet.
  */
@@ -1210,14 +1224,10 @@ export function useBreezSdk(
             setStartupState('native-locked');
             break;
           case 'KEY_INVALIDATED':
-            // Voided by a new biometric enrollment. Wipe + re-onboard.
-            await secureStorage.clearSeed().catch(() => { /* best-effort */ });
-            setError('Your biometric enrollment changed. Please set up your wallet again.');
-            setStartupState('no-wallet');
-            break;
+          case 'NO_STORED_SEED':
           case 'BIOMETRIC_NOT_ENROLLED':
-            setError('Biometric authentication is not set up on this device.');
-            setStartupState('no-wallet');
+            setError(nativeUnlockMessage(e));
+            setStartupState('native-locked');
             break;
           case 'BIOMETRIC_UNAVAILABLE':
             // Common iOS cause: user denied NSFaceIDUsageDescription.
@@ -1228,9 +1238,6 @@ export function useBreezSdk(
               'Biometric authentication is unavailable. Please enable Face ID / Touch ID / fingerprint for GetYourSats in your device settings and try again.',
             );
             setStartupState('native-locked');
-            break;
-          case 'NO_STORED_SEED':
-            setStartupState('no-wallet');
             break;
           case 'NOT_SUPPORTED':
           case 'UNKNOWN':
@@ -1432,17 +1439,10 @@ export function useBreezSdk(
             { error: formatError(e) },
           );
           setIsLoading(false);
-          // The seed is still in the vault unless the vault itself lost
-          // it, so anything else (connect threw, SDK init failed) must
-          // route to UnlockPage's retry. Falling through to 'no-wallet'
-          // showed the welcome screen after one transient failure and
-          // read as "the app forgot my account".
-          const vaultEmpty = e instanceof SecureStorageError
-            && (e.code === 'NO_STORED_SEED' || e.code === 'KEY_INVALIDATED');
-          if (!vaultEmpty) {
-            setError('Could not reconnect. Please try again.');
-            setStartupState('native-locked');
-          }
+          // A failed read after a positive presence check cannot establish
+          // that this is a fresh install. Keep recovery available on retry.
+          setError(nativeUnlockMessage(e));
+          setStartupState('native-locked');
         }
       }
 

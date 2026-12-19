@@ -1,6 +1,7 @@
 import {act, cleanup, renderHook, waitFor} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {BreezSdk, Seed} from '@breeztech/breez-sdk-spark';
+import {deviceOnlyStorage, secureStorage, SecureStorageError} from '../services/secureStorage';
 import {useBreezSdk} from './useBreezSdk';
 
 const mocks = vi.hoisted(() => ({
@@ -45,7 +46,9 @@ vi.mock('../services/passkeyPrfProvider', () => ({
   LEGACY_RP_ID: 'wallet.getyoursats.com', SHARED_RP_ID: 'getyoursats.com', rpId: 'getyoursats.com',
 }));
 vi.mock('../services/secureStorage', () => ({
-  SecureStorageError: class extends Error {}, resetSecureStorageInit: vi.fn(),
+  SecureStorageError: class extends Error {
+    constructor(readonly code: string, message: string) { super(message); }
+  }, resetSecureStorageInit: vi.fn(),
   secureStorage: {
     isSupported: mocks.secureSupported, hasStoredSeed: vi.fn(async () => false),
     storeSeed: mocks.secureStore, retrieveSeed: vi.fn(), clearSeed: vi.fn(async () => {}),
@@ -260,4 +263,40 @@ describe('send authorization at wallet connection boundaries', () => {
     expect(result.current.sdk).toBeNull();
     expect(result.current.isConnected).toBe(false);
   });
+});
+
+describe('native recovery after a positive storage probe', () => {
+  afterEach(() => {
+    for (const storage of [secureStorage, deviceOnlyStorage]) {
+      vi.mocked(storage.hasStoredSeed).mockResolvedValue(false);
+      vi.mocked(storage.retrieveSeed).mockReset();
+    }
+  });
+
+  for (const [tier, storage] of [['biometric', secureStorage], ['device', deviceOnlyStorage]] as const) {
+    it.each(['KEY_INVALIDATED', 'NO_STORED_SEED', 'BIOMETRIC_NOT_ENROLLED'] as const)(
+      `${tier} keeps the wallet locked through startup and retry on %s`, async (code) => {
+        mocks.native.mockReturnValue(true);
+        mocks.secureSupported.mockReturnValue(true);
+        mocks.deviceSupported.mockReturnValue(true);
+        vi.mocked(storage.hasStoredSeed).mockResolvedValue(true);
+        vi.mocked(storage.retrieveSeed).mockRejectedValue(new SecureStorageError(code, 'fixture'));
+        const {result} = renderHook(() => useBreezSdk(vi.fn()));
+        await waitFor(() => expect(result.current.startupState).toBe('native-locked'));
+        expect(result.current.error).toBeTruthy();
+        await act(async () => { await result.current.retryUnlock(); });
+        expect(storage.retrieveSeed).toHaveBeenCalledTimes(2);
+        expect(result.current.startupState).toBe('native-locked');
+        expect(result.current.error).toBeTruthy();
+        expect(result.current.isLoading).toBe(false);
+        expect(mocks.connect).not.toHaveBeenCalled();
+        for (const vault of [secureStorage, deviceOnlyStorage]) {
+          expect(vault.clearSeed).not.toHaveBeenCalled();
+        }
+        expect(mocks.secureStore).not.toHaveBeenCalled();
+        expect(mocks.deviceStore).not.toHaveBeenCalled();
+        expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+      },
+    );
+  }
 });
