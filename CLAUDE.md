@@ -23,7 +23,7 @@ Same standard as spark-sdk's CLAUDE.md "Comment Style" section, condensed for th
 - `src/hooks/useBreezSdk.ts` owns connection, reconnection, events and wallet data refresh.
 - `src/contexts/WalletContext.tsx` provides the current SDK client through `useWallet()`.
 - `src/main.tsx` and `src/services/sdkReady.ts` coordinate startup and WASM readiness.
-- `vendor/SOURCE_COMMIT` identifies the SDK source reference; `package.json` uses the vendored tarball, not an assumed npm release.
+- `vendor/SOURCE_COMMIT` identifies the SDK source reference; `package.json` pins the matching stable npm release.
 
 The current client exposure is an implementation fact, not permission to add unrestricted value-moving calls. New sends, conversions, refunds, claims, migrations and exit operations require an explicit authorization and reconciliation policy. Coordinate with the security implementation under review. An SDK payment observer is not a universal spending-security boundary.
 

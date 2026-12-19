@@ -195,7 +195,7 @@ describe('shared Lightning address state', () => {
     await waitFor(() => expect(result.current.address).toEqual(registered));
     expect(client.checkLightningAddressAvailable).toHaveBeenNthCalledWith(1, { username: 'SalmonBat' });
     expect(client.checkLightningAddressAvailable).toHaveBeenNthCalledWith(2, { username: 'SalmonBat9999' });
-    expect(client.registerLightningAddress).toHaveBeenCalledWith({ username: 'SalmonBat9999' });
+    expect(client.registerLightningAddress).toHaveBeenCalledWith({ username: 'SalmonBat9999', description: 'GetYourSats' });
     expect(random).toHaveBeenCalledTimes(3);
   });
 
@@ -209,7 +209,7 @@ describe('shared Lightning address state', () => {
     await waitFor(() => expect(result.current.home.address).toEqual(registered));
     expect(result.current.receive.address).toEqual(registered);
     expect(client.registerLightningAddress).toHaveBeenCalledTimes(1);
-    expect(client.registerLightningAddress).toHaveBeenCalledWith({ username: expect.any(String) });
+    expect(client.registerLightningAddress).toHaveBeenCalledWith({ username: expect.any(String), description: 'GetYourSats' });
     expect(client.getLightningAddress).toHaveBeenCalledTimes(1);
   });
 
@@ -228,7 +228,7 @@ describe('shared Lightning address state', () => {
     act(() => result.current.receive.setEditValue('bharat'));
     await act(async () => { await result.current.receive.save(); });
 
-    expect(client.registerLightningAddress).toHaveBeenCalledWith({ username: 'bharat' });
+    expect(client.registerLightningAddress).toHaveBeenCalledWith({ username: 'bharat', description: 'GetYourSats' });
     expect(result.current.home.address).toEqual(registered);
     expect(result.current.receive.address?.lnurl).toEqual(registered.lnurl);
     expect(client.getLightningAddress).toHaveBeenCalledTimes(1);

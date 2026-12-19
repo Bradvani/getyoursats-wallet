@@ -82,7 +82,7 @@ test('actual pinned SDK recovers, registers and restores a second-domain name wi
   try {
     const main = await session(original.url);
     assert.equal(await main.getLightningAddress(), undefined);
-    const oldAddress = await main.registerLightningAddress({username: 'anonymous'});
+    const oldAddress = await main.registerLightningAddress({username: 'anonymous', description: 'GetYourSats'});
     assert.equal(oldAddress.lnurl.url, `lnurlp://${new URL(original.url).host}/lnurlp/anonymous`);
     const identity = (await main.signMessage({message: 'gys-native-lnurl-session-v1', compact: true})).pubkey;
     const direct=await main.parse(sparkAddressForIdentity(identity));
@@ -94,7 +94,7 @@ test('actual pinned SDK recovers, registers and restores a second-domain name wi
     assert.equal((await first.signMessage({message: 'gys-native-lnurl-session-v1', compact: true})).pubkey, identity);
     assert.equal(await first.getLightningAddress(), undefined);
     assert.equal(await first.checkLightningAddressAvailable({username: 'alice'}), true);
-    const claimed = await first.registerLightningAddress({username: 'alice'});
+    const claimed = await first.registerLightningAddress({username: 'alice', description: 'GetYourSats'});
     assert.equal(claimed.lnurl.url, `lnurlp://${new URL(native.url).host}/lnurlp/alice`);
     assert.equal((await main.getLightningAddress()).lightningAddress, oldAddress.lightningAddress);
 

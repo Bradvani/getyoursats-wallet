@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { mkdtemp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
 import { resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -90,6 +91,35 @@ if (process.env.VERCEL_ENV === 'production' && localRevision && (sourceStatus ==
 }
 const sdkRevision = site ? null : (await read('vendor/SOURCE_COMMIT')).toString().trim();
 if (!site && !/^[0-9a-f]{40}$/.test(sdkRevision)) throw new Error('Invalid SDK source revision');
+async function sdkPackageHash() {
+  const name = '@breeztech/breez-sdk-spark';
+  const version = JSON.parse(await read('package.json')).dependencies[name];
+  const packages = JSON.parse(await read('package-lock.json')).packages;
+  const locked = packages['node_modules/' + name];
+  if (!locked || packages[''].dependencies[name] !== version) throw new Error('SDK lock mismatch');
+  let bytes;
+  if (version === 'file:vendor/breeztech-breez-sdk-spark.tgz' && locked.resolved === version) {
+    bytes = await read(version.slice(5));
+  } else {
+    const url = 'https://registry.npmjs.org/' + name + '/-/breez-sdk-spark-' + version + '.tgz';
+    if (!/^\d+\.\d+\.\d+$/.test(version) || locked.version !== version || locked.resolved !== url ||
+        JSON.parse(await read('node_modules/' + name + '/package.json')).version !== version) {
+      throw new Error('SDK release mismatch');
+    }
+    // Hash the original npm archive, never a repack of the installed files.
+    const dir = await mkdtemp(resolve(tmpdir(), 'gys-sdk-'));
+    try {
+      execFileSync('npm', ['pack', url, '--prefer-offline', '--ignore-scripts', '--silent'], { cwd: dir });
+      bytes = await readFile(resolve(dir, 'breeztech-breez-sdk-spark-' + version + '.tgz'));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+  if ('sha512-' + createHash('sha512').update(bytes).digest('base64') !== locked.integrity) {
+    throw new Error('SDK archive integrity mismatch');
+  }
+  return sha256(bytes);
+}
 const manifest = {
   schemaVersion: 1,
   product: site ? 'getyoursats-site' : 'getyoursats-wallet',
@@ -100,7 +130,7 @@ const manifest = {
   restoredConfigProjections,
   sdk: site ? null : {
     sourceRevision: sdkRevision,
-    packageSha256: sha256(await read('vendor/breeztech-breez-sdk-spark.tgz')),
+    packageSha256: await sdkPackageHash(),
   },
   dependencyLockSha256: sha256(await read('package-lock.json')),
   nodeVersion: process.version,

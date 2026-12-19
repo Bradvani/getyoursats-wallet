@@ -710,7 +710,7 @@ export function useBreezSdk(
           const available = await session.sdk.checkLightningAddressAvailable({username});
           ensureActive();
           if (!available) throw new Error('This Lightning name is taken. Please choose another.');
-          const registered = await session.sdk.registerLightningAddress({username});
+          const registered = await session.sdk.registerLightningAddress({username, description: 'GetYourSats'});
           assertNativeLightningAddress(registered);
           if (registered.username !== username) throw new Error('Could not confirm the requested Lightning name.');
           return registered;
