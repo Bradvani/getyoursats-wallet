@@ -209,7 +209,7 @@ export function useReceivePayment(): UseReceivePaymentReturn {
       const receiveResponse = await wallet.receivePayment({
         paymentMethod: {
           type: 'bolt11Invoice',
-          description,
+          description: { type: 'memo', memo: description },
           amountSats: amountSatsForSdk,
         },
       });

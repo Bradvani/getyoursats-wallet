@@ -121,7 +121,7 @@ function loadAddress(wallet: BreezSdk, state: AddressState): Promise<void> {
         if (!available) continue;
         // The SDK derives the description from its registered domain and
         // returns the actual payable address, including its LNURL QR data.
-        const registered = await wallet.registerLightningAddress({ username });
+        const registered = await wallet.registerLightningAddress({ username, description: 'GetYourSats' });
         if (current(state, revision)) update(state, { address: registered ?? null });
         return;
       }
@@ -192,7 +192,7 @@ async function saveAddress(wallet: BreezSdk, state: AddressState, username: stri
         update(state, { error: 'This username is not available' });
         return;
       }
-      const registered = await wallet.registerLightningAddress({ username });
+      const registered = await wallet.registerLightningAddress({ username, description: 'GetYourSats' });
       saved = true;
       if (current(state, revision)) update(state, { address: registered ?? null });
     } catch (error) {

@@ -4,7 +4,7 @@ import type {ListPaymentsRequest, Payment} from '@breeztech/breez-sdk-spark';
 import PosPage from './PosPage';
 import {savePosOrders, type PosOrder} from './posLedger';
 
-const mocks = vi.hoisted(() => ({getInfo: vi.fn(), listPayments: vi.fn()}));
+const mocks = vi.hoisted(() => ({getInfo: vi.fn(), receivePayment: vi.fn(), listPayments: vi.fn()}));
 vi.mock('../contexts/WalletContext', () => ({useWallet: () => mocks}));
 vi.mock('../contexts/FiatDataContext', () => ({useFiatData: () => ({fiatRates: [], fetchedAt: null, refreshFiatData: vi.fn()})}));
 vi.mock('../hooks/useInvoicePaid', () => ({useInvoicePaid: () => {}}));
@@ -89,5 +89,21 @@ describe('POS receipt reconciliation across pages', () => {
     await flush();
     expect(screen.getByRole('button', {name: /Older receipt.*Awaiting verification/})).toBeTruthy();
     expect(screen.queryByRole('button', {name: /Older receipt.*Confirmed/})).toBeNull();
+  });
+});
+
+it('sends the trimmed merchant note as a BOLT11 memo', async () => {
+  ledger([]);
+  mocks.receivePayment.mockRejectedValueOnce(new Error('stop after request'));
+  render(<PosPage onClose={vi.fn()}/>);
+  await flush();
+  fireEvent.click(screen.getByRole('button', {name: '5'}));
+  fireEvent.click(screen.getByRole('button', {name: /Add a note/}));
+  fireEvent.change(screen.getByRole('textbox'), {target: {value: '  Chai  '}});
+  fireEvent.keyDown(screen.getByRole('textbox'), {key: 'Enter'});
+  fireEvent.click(screen.getByRole('button', {name: 'Charge'}));
+  await flush();
+  expect(mocks.receivePayment).toHaveBeenCalledWith({
+    paymentMethod: {type: 'bolt11Invoice', description: {type: 'memo', memo: 'Chai'}, amountSats: 5},
   });
 });

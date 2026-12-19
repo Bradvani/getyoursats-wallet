@@ -14,12 +14,19 @@ async function fixture(t, withGit = true) {
   const root = await mkdtemp(join(tmpdir(), 'gys-release-policy-'));
   t.after(() => rm(root, {recursive: true, force: true}));
   for (const dir of ['scripts', 'public', 'vendor', 'dist/assets']) await mkdir(join(root, dir), {recursive: true});
+  const name = '@breeztech/breez-sdk-spark';
+  const dependencies = {[name]: 'file:vendor/breeztech-breez-sdk-spark.tgz'};
   await Promise.all([
     writeFile(join(root, 'scripts/write-release-manifest.mjs'), source),
     writeFile(join(root, 'public/sw.js'), workerSource),
     writeFile(join(root, 'vendor/SOURCE_COMMIT'), 'a'.repeat(40) + '\n'),
     writeFile(join(root, 'vendor/breeztech-breez-sdk-spark.tgz'), 'disposable package fixture'),
-    writeFile(join(root, 'package-lock.json'), '{"name":"disposable-fixture","lockfileVersion":3}\n'),
+    writeFile(join(root, 'package.json'), JSON.stringify({dependencies})),
+    writeFile(join(root, 'package-lock.json'), JSON.stringify({lockfileVersion: 3, packages: {
+      '': {dependencies},
+      ['node_modules/' + name]: {resolved: dependencies[name], integrity: 'sha512-' +
+        createHash('sha512').update('disposable package fixture').digest('base64')},
+    }})),
     writeFile(join(root, '.gitignore'), 'dist/\nsite/release-manifest.json\n'),
     writeFile(join(root, 'dist/index.html'), '<html><script type="module" src="/assets/entry-12345678.js"></script></html>'),
     writeFile(join(root, 'dist/assets/entry-12345678.js'), 'export const fixture = true;\n'),
@@ -231,3 +238,9 @@ for (const [name, mutate] of [
     await assert.rejects(app.manifest(true), {code: 'ENOENT'});
   });
 }
+
+test('rejects an SDK archive that differs from the lockfile', async t => {
+  const app = await fixture(t);
+  await writeFile(join(app.root, 'vendor/breeztech-breez-sdk-spark.tgz'), 'changed');
+  assert.throws(() => app.run(), /SDK archive integrity mismatch/);
+});
