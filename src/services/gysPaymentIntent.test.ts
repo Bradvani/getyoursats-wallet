@@ -57,4 +57,21 @@ describe('durable direct payment authorization',()=>{
     await expect(reserveGysPaymentIntent(identity,intent,missing)).rejects.toThrow();
     write.mockRestore();
   });
+  it.each(['completed','failed'] as const)('keeps a newer reservation when a late %s receipt arrives',async status=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const oldReceipt={id:intent.id,status} as Payment;
+    const lookup=vi.fn(async()=>({payment:oldReceipt}));
+    await expect(checkGysPaymentIntent(identity,lookup)).rejects.toThrow('Check payment history');
+
+    const next={...intent,id:'next',recipient:'bob@getyoursats.com'};
+    await reserveGysPaymentIntent(identity,next,missing);
+    await finishGysPaymentIntent(identity,intent.id,oldReceipt);
+
+    // A delayed callback and a stale lookup must both leave the newer send blocked.
+    await expect(checkGysPaymentIntent(identity,lookup)).rejects.toThrow('Check payment history');
+    expect(lookup).toHaveBeenLastCalledWith({paymentId:next.id});
+    await expect(reserveGysPaymentIntent(identity,{...intent,id:'third'},missing)).rejects.toThrow('Check payment history');
+    await finishGysPaymentIntent(identity,next.id,{id:next.id,status:'completed'} as Payment);
+    await expect(checkGysPaymentIntent(identity,missing)).resolves.toBeUndefined();
+  });
 });
