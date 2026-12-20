@@ -11,6 +11,8 @@ export function normalizeDecimalInput(raw: string): string {
     ? (value.lastIndexOf(',') > value.lastIndexOf('.') ? ',' : '.') : null;
   if (decimal) {
     const index = value.lastIndexOf(decimal);
+    // A decimal mark cannot also group digits in the integer part.
+    if (value.indexOf(decimal) !== index) return raw;
     const integer = value.slice(0, index).replace(/\./g, ',');
     const fraction = value.slice(index + 1);
     if (groupedInteger(integer) && /^\d+$/.test(fraction)) return `${integer.replace(/,/g, '')}.${fraction}`;

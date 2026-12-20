@@ -11,7 +11,7 @@ describe('amount entry preserves monetary intent', () => {
     expect(normalized).toBe(expected);
     expect(parseAmountToSats(normalized, true, 100000)).toBe(BigInt(Math.round(Number(expected) * 1000)));
   });
-  it.each(['5.2,5','5,2.5','1a2','-12','1e3','0x10','1,234','12,34.56'])('keeps malformed or ambiguous %s visible and nonpayable', raw => {
+  it.each(['5.2,5','5,2.5','1a2','-12','1e3','0x10','1,234','12,34.56','1.234,567.89','1,234.567,89','12,34.567,89'])('keeps malformed or ambiguous %s visible and nonpayable', raw => {
     const normalized = normalizeDecimalInput(raw);
     expect(normalized).toBe(raw);
     expect(validAmountInput(normalized, 2)).toBe(false);
