@@ -1,6 +1,6 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import type {Payment} from '@breeztech/breez-sdk-spark';
-import {checkGysPaymentIntent,reserveGysPaymentIntent,finishGysPaymentIntent} from './gysPaymentIntent';
+import {hasPendingGysPaymentIntent,checkGysPaymentIntent,reserveGysPaymentIntent,finishGysPaymentIntent} from './gysPaymentIntent';
 import {paymentRecipient} from './paymentCounterparty';
 
 const identity='0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
@@ -73,5 +73,21 @@ describe('durable direct payment authorization',()=>{
     await expect(reserveGysPaymentIntent(identity,{...intent,id:'third'},missing)).rejects.toThrow('Check payment history');
     await finishGysPaymentIntent(identity,next.id,{id:next.id,status:'completed'} as Payment);
     await expect(checkGysPaymentIntent(identity,missing)).resolves.toBeUndefined();
+  });
+  it('keeps removal blocked when a late receipt settles only one of two profiles',async()=>{
+    const otherIdentity='03'+identity.slice(2);
+    const otherIntent={...intent,id:'other-profile',recipient:'bob@getyoursats.com'};
+    await reserveGysPaymentIntent(identity,intent,missing);
+    await reserveGysPaymentIntent(otherIdentity,otherIntent,missing);
+
+    const receipt={id:intent.id,status:'completed'} as Payment;
+    await finishGysPaymentIntent(identity,intent.id,receipt);
+    await finishGysPaymentIntent(identity,intent.id,receipt);
+    await expect(checkGysPaymentIntent(identity,missing)).resolves.toBeUndefined();
+    expect(hasPendingGysPaymentIntent()).toBe(true);
+    await expect(checkGysPaymentIntent(otherIdentity,missing)).rejects.toThrow('Check payment history');
+
+    await finishGysPaymentIntent(otherIdentity,otherIntent.id,{id:otherIntent.id,status:'failed'} as Payment);
+    expect(hasPendingGysPaymentIntent()).toBe(false);
   });
 });
