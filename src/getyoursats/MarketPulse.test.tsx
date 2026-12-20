@@ -16,7 +16,7 @@ vi.mock('../services/settings', () => ({
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok:true, json:async () => ({
-    supply:{btc:20000000,updatedAt:fetchedAt},
+    supply:{btc:20000000,updatedAt:fetchedAt,source:'coingecko.com'},
     sentiment:{value:50,classification:'Neutral',updatedAt:fetchedAt},
     change:{percent:1,updatedAt:fetchedAt},
   })}));
@@ -44,6 +44,18 @@ describe('Home market disclosure', () => {
     expect(toggle).toHaveAttribute('aria-expanded','false');
     await waitFor(()=>expect(screen.queryByTestId('market-overview')).not.toBeInTheDocument());
     expect(toggle).toHaveFocus();
+  });
+
+  it('renders the fallback supply and dependent market figures', async () => {
+    const user = userEvent.setup();
+    render(<MarketPulse compact/>);
+    await user.click(screen.getByTestId('open-bitcoin-market'));
+    await waitFor(()=>expect(screen.getByTestId('market-supply')).toHaveTextContent('20,000,000 BTC'));
+    expect(screen.getByTestId('market-cap')).not.toHaveTextContent('Unavailable');
+    expect(screen.getByTestId('market-remaining')).toHaveTextContent('1,000,000');
+    const overview=screen.getByTestId('market-overview');
+    expect(overview.querySelector('progress')).toHaveAttribute('value','20000000');
+    expect(overview.querySelector('a[href="https://www.coingecko.com/en/coins/bitcoin"]')).not.toBeNull();
   });
 
   it('keeps the denomination when collapsed, reopened and mounted again', async () => {

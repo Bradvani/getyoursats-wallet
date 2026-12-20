@@ -7,7 +7,7 @@ import {fiatLocale, formatFiat, formatMarketMagnitude} from '../utils/formatFiat
 type SentimentClass = 'Extreme Fear'|'Fear'|'Neutral'|'Greed'|'Extreme Greed';
 type Overview = {
   change?:{percent:number;updatedAt:number}|null;
-  supply: {btc:number;updatedAt:number}|null;
+  supply: {btc:number;updatedAt:number;source?:'blockchain.com'|'coingecko.com'}|null;
   sentiment: {value:number;classification:SentimentClass;updatedAt:number}|null;
 };
 const sentimentKeys = {'Extreme Fear':'extremeFear',Fear:'fear',Neutral:'neutral',Greed:'greed','Extreme Greed':'extremeGreed'} as const;
@@ -37,7 +37,17 @@ export default function MarketOverview({currency,rate,refreshKey=0,compact=false
         const response=await fetch('/api/market-overview',{credentials:'omit',signal:controller.signal});
         if(!response.ok)throw new Error('Unavailable');
         const result=checkedOverview(await response.json());
-        if(!disposed&&!controller.signal.aborted){setData(result);setClock(Date.now());}
+        if(!disposed&&!controller.signal.aborted){
+          setData(previous=>{
+            const valid=checkedOverview(previous);
+            return {
+              supply:result.supply && (!valid.supply || result.supply.updatedAt>=valid.supply.updatedAt)?result.supply:valid.supply,
+              sentiment:result.sentiment && (!valid.sentiment || result.sentiment.updatedAt>=valid.sentiment.updatedAt)?result.sentiment:valid.sentiment,
+              change:result.change && (!valid.change || result.change.updatedAt>=valid.change.updatedAt)?result.change:valid.change,
+            };
+          });
+          setClock(Date.now());
+        }
       } catch { /* Preserve the source timestamp; never present a refresh failure as new data. */ }
       finally{window.clearTimeout(timeout);pending=null;}
     };
@@ -61,7 +71,7 @@ export default function MarketOverview({currency,rate,refreshKey=0,compact=false
     <div className="gys-market-scarcity">
       <div><span>{text.limit} <bdi>{number.format(21000000)} BTC</bdi></span><strong>{supply?`${number.format(supply.btc/210000)}% ${text.issued}`:'—'}</strong></div>
       <p className="gys-market-remaining"><span>{copy.remaining}</span><strong data-testid="market-remaining"><bdi>{supply?number.format(Math.max(0,21000000-supply.btc)):text.unavailable}</bdi></strong></p>
-      <progress aria-label={text.supply} max={21000000} value={supply?.btc??0}/>
+      {supply&&<progress aria-label={text.supply} max={21000000} value={supply.btc}/>}
     </div>
     <section className="gys-market-sentiment" aria-label={text.sentiment}>
       <div className="gys-market-sentiment__heading"><div><h3>{text.sentiment}</h3><p>{text.sentimentHint}</p></div>
@@ -72,7 +82,7 @@ export default function MarketOverview({currency,rate,refreshKey=0,compact=false
         {sentiment&&<time dateTime={new Date(sentiment.updatedAt).toISOString()}>{text.updated} {updated(sentiment.updatedAt)}</time>}</div>
     </section>
     <details className="gys-market-method"><summary>{text.sources}</summary><p>{text.capHint}</p><p>{text.supplyHint}</p>
-      <p><a href="https://www.blockchain.com/explorer/charts/total-bitcoins" target="_blank" rel="noopener noreferrer">Blockchain.com ↗</a>{supply&&<> · <time dateTime={new Date(supply.updatedAt).toISOString()}>{updated(supply.updatedAt)}</time></>}</p>
+      <p><a href={supply?.source==='coingecko.com'?'https://www.coingecko.com/en/coins/bitcoin':'https://www.blockchain.com/explorer/charts/total-bitcoins'} target="_blank" rel="noopener noreferrer">{supply?.source==='coingecko.com'?'CoinGecko':'Blockchain.com'} ↗</a>{supply&&<> · <time dateTime={new Date(supply.updatedAt).toISOString()}>{updated(supply.updatedAt)}</time></>}</p>
       <p>{text.sentimentNote}</p><p><a href="https://www.coingecko.com/en/coins/bitcoin" target="_blank" rel="noopener noreferrer">CoinGecko ↗</a>{change&&<> · <time dateTime={new Date(change.updatedAt).toISOString()}>{updated(change.updatedAt)}</time></>}</p></details>
   </div>;
 }
