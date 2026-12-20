@@ -58,6 +58,19 @@ import { unsettledDeposits } from '../utils/depositHelpers';
 import {featureAvailability} from '../getyoursats/featureAvailability';
 import {assertNativeLightningAddress, withNativeLightningSession} from '../services/nativeLightningSession';
 
+const recoveryConflict = 'Check your wallet backup before continuing. This browser has conflicting recovery data.';
+
+// A stored passkey flag cannot authorize replacing another wallet's phrase.
+function checkBrowserRecovery(seed?: Seed, label?: string): boolean {
+  if (Capacitor.isNativePlatform()) return false;
+  const saved = getSavedMnemonic();
+  if (saved == null) return false;
+  if (label != null || seed?.type !== 'mnemonic' || seed.mnemonic !== saved || seed.passphrase) {
+    throw new Error(recoveryConflict);
+  }
+  return true;
+}
+
 // ============================================
 // Payment filtering
 // ============================================
@@ -522,10 +535,12 @@ export function useBreezSdk(
       }
       setConfig(cfg);
 
+      const wasSaved = checkBrowserRecovery(seed, passkeyLabel);
       // connectSdk() = Spark auth + initial wallet sync (no Nostr; the label
       // publish was already kicked off, fire-and-forget, inside register()).
       connectedSdk = await logger.time('[onboarding] sdk.connect', () =>
         connectSdk({ config: cfg, seed, storageDir: 'spark-wallet-example' }));
+      checkBrowserRecovery(seed, passkeyLabel);
       const sendPasskeyLabel = passkeyLabel ??
         (source === 'secureStorage' && isPasskeyMode() ? getPasskeyLabel() ?? 'Default' : undefined);
       if (sendPasskeyLabel != null) {
@@ -537,6 +552,9 @@ export function useBreezSdk(
         });
       }
       if (nativeWalletEpochRef.current !== connectionEpoch) throw new Error('Wallet session changed during connection');
+      // Another tab may have restored a wallet during SDK or guard setup.
+      const alreadySaved = checkBrowserRecovery(seed, passkeyLabel);
+      if (wasSaved && !alreadySaved) throw new Error(recoveryConflict);
       nativeSessionSdkRef.current = connectedSdk;
       setSdk(connectedSdk);
 
@@ -581,10 +599,7 @@ export function useBreezSdk(
               'This device cannot safely preserve your wallet. No funds should be deposited.');
             throw e;
           }
-        } else if (passkeyLabel != null) {
-          // Web passkey mode: never cache the PRF-derived seed.
-          clearMnemonic();
-        } else if (seed.type === 'mnemonic') {
+        } else if (passkeyLabel == null && !alreadySaved && seed.type === 'mnemonic') {
           saveMnemonic(seed.mnemonic);
         }
       }
@@ -1138,6 +1153,14 @@ export function useBreezSdk(
     }
     retryUnlockInFlightRef.current = true;
     if (!secureStorage.isSupported()) {
+      try {
+        checkBrowserRecovery();
+      } catch {
+        setError(recoveryConflict);
+        setStartupState('native-locked');
+        retryUnlockInFlightRef.current = false;
+        return;
+      }
       if (!isPasskeyMode()) {
         setStartupState('no-wallet');
         retryUnlockInFlightRef.current = false;
@@ -1448,11 +1471,18 @@ export function useBreezSdk(
 
       // (D) Legacy flow: web, or native with no stored seed.
       if (useLegacy) {
-        if (isPasskeyMode()) {
-          // Passkey mode always re-derives via PRF on launch.
-          clearMnemonic();
+        let savedMnemonic: string | null = null;
+        let passkey = false;
+        try {
+          passkey = isPasskeyMode();
+          if (passkey) checkBrowserRecovery();
+          else savedMnemonic = getSavedMnemonic();
+        } catch {
+          passkey = false;
+          setStartupState('native-locked');
+          setError(recoveryConflict);
+          setIsLoading(false);
         }
-        const savedMnemonic = !isPasskeyMode() ? getSavedMnemonic() : null;
         if (savedMnemonic) {
           try {
             setIsLoading(true);
@@ -1465,7 +1495,7 @@ export function useBreezSdk(
             // clearing it here lost the only copy on the device.
             setIsLoading(false);
           }
-        } else if (isPasskeyMode()) {
+        } else if (passkey) {
           // Passkey mode without stored seed: re-derive via PRF.
           // flushSync commits UnlockingPage before the WebAuthn prompt
           // fires, then hideSplash drops the index.html splash so it
