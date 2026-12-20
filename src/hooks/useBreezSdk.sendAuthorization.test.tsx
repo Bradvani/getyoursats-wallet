@@ -114,6 +114,71 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('send authorization at wallet connection boundaries', () => {
+  it('keeps conflicting recovery data locked on startup and retry', async () => {
+    mocks.passkeyMode.mockReturnValue(true);
+    mocks.savedMnemonic.mockReturnValue('disposable recovery record');
+    const {result} = renderHook(() => useBreezSdk(vi.fn()));
+    await waitFor(() => expect(result.current.startupState).toBe('native-locked'));
+    await act(async () => { await result.current.retryUnlock(); });
+    expect(result.current.startupState).toBe('native-locked');
+    expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+    expect(mocks.derive).not.toHaveBeenCalled();
+    expect(mocks.connect).not.toHaveBeenCalled();
+  });
+
+  it.each(['passkey', 'different phrase'])('blocks %s before SDK startup with a saved phrase', async kind => {
+    const {result} = await mount();
+    mocks.savedMnemonic.mockReturnValue('disposable recovery record');
+    await act(async () => {
+      await expect(result.current.connectWallet(seed, true, kind === 'passkey' ? 'Personal' : undefined))
+        .rejects.toThrow('recovery');
+    });
+    expect(mocks.connect).not.toHaveBeenCalled();
+    expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+    expect(mocks.saveMnemonic).not.toHaveBeenCalled();
+  });
+
+  it('disconnects without publishing if recovery data appears during authorization', async () => {
+    const {result} = await mount();
+    const raw = client();
+    mocks.connect.mockResolvedValueOnce(raw);
+    mocks.guard.mockImplementationOnce(async () => {
+      mocks.savedMnemonic.mockReturnValue('late disposable record');
+      return raw;
+    });
+    await act(async () => {
+      await expect(result.current.connectWallet(seed, false, 'Personal')).rejects.toThrow('recovery');
+    });
+    expect(raw.disconnect).toHaveBeenCalledOnce();
+    expect(result.current.sdk).toBeNull();
+    expect(mocks.setMode).not.toHaveBeenCalled();
+    expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+  });
+
+  it('stops before guard creation if recovery data appears during SDK startup', async () => {
+    const {result} = await mount();
+    const raw = client();
+    mocks.connect.mockImplementationOnce(async () => {
+      mocks.savedMnemonic.mockReturnValue('late disposable record');
+      return raw;
+    });
+    await act(async () => {
+      await expect(result.current.connectWallet(seed, false, 'Personal')).rejects.toThrow('recovery');
+    });
+    expect(raw.disconnect).toHaveBeenCalledOnce();
+    expect(mocks.guard).not.toHaveBeenCalled();
+    expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+  });
+
+  it('reconnects an unchanged saved phrase without rewriting it', async () => {
+    mocks.savedMnemonic.mockReturnValue(seed.mnemonic);
+    const {result} = renderHook(() => useBreezSdk(vi.fn()));
+    await waitFor(() => expect(result.current.startupState).toBe('connected'));
+    expect(mocks.connect).toHaveBeenCalledOnce();
+    expect(mocks.saveMnemonic).not.toHaveBeenCalled();
+    expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+  });
+
   it('publishes the guarded client and exact passkey identity on initial connection', async () => {
     const {result} = await mount();
     await act(async () => { await result.current.connectWallet(seed, false, 'Personal'); });
