@@ -42,6 +42,18 @@ describe('durable direct payment authorization',()=>{
     await expect(checkGysPaymentIntent(identity,found)).resolves.toBeUndefined();
     expect(found).toHaveBeenCalledOnce();
   });
+  it('keeps a matching pending SDK lookup blocked until a terminal receipt arrives',async()=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const pending=vi.fn(async()=>({payment:{id:intent.id,status:'pending'} as Payment}));
+    await expect(checkGysPaymentIntent(identity,pending)).rejects.toThrow('Check payment history');
+    expect(pending).toHaveBeenCalledWith({paymentId:intent.id});
+    expect(hasPendingGysPaymentIntent()).toBe(true);
+    await expect(reserveGysPaymentIntent(identity,{...intent,id:'retry'},missing)).rejects.toThrow('Check payment history');
+
+    await finishGysPaymentIntent(identity,intent.id,{id:intent.id,status:'completed'} as Payment);
+    expect(hasPendingGysPaymentIntent()).toBe(false);
+    await expect(checkGysPaymentIntent(identity,missing)).resolves.toBeUndefined();
+  });
   it('reserves only one of two concurrent confirmations',async()=>{
     const results=await Promise.allSettled([
       reserveGysPaymentIntent(identity,intent,missing),
