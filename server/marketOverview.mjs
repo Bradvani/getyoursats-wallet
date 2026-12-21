@@ -1,4 +1,5 @@
 const SUPPLY_URL = 'https://api.blockchain.info/stats';
+const SUPPLY_FALLBACK_URL = 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin';
 const SENTIMENT_URL = 'https://api.alternative.me/fng/?limit=1';
 const CHANGE_URL='https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true';
 const CHANGE_MAX_AGE=15*60*1000;
@@ -34,6 +35,15 @@ export function parseSupply(data, now) {
   return {btc: data.totalbc / 1e8, updatedAt: data.timestamp, source: 'blockchain.com'};
 }
 
+export function parseFallbackSupply(data, now) {
+  const point = Array.isArray(data) && data.find(entry => entry?.id === 'bitcoin');
+  const btc = point?.circulating_supply;
+  const updatedAt = typeof point?.last_updated === 'string' ? Date.parse(point.last_updated) : NaN;
+  if (typeof btc !== 'number' || !Number.isFinite(btc) || btc <= 0 || btc > 21000000 ||
+    !recent(updatedAt, SUPPLY_MAX_AGE, now)) throw new Error('Invalid fallback supply');
+  return {btc, updatedAt, source: 'coingecko.com'};
+}
+
 const CLASSIFICATIONS = new Set(['Extreme Fear', 'Fear', 'Neutral', 'Greed', 'Extreme Greed']);
 export function parseSentiment(data, now) {
   const point = data?.data?.[0];
@@ -61,15 +71,23 @@ export function createMarketOverviewHandler({fetchImpl = fetch, now = Date.now} 
       res.setHeader('Allow', 'GET'); res.setHeader('Cache-Control', 'no-store');
       res.statusCode = 405; res.end(JSON.stringify({error: 'Method not allowed'})); return;
     }
-    if (!cached || now() < cachedAt || now() - cachedAt > 300000) {
+    if (!cached || now() < cachedAt || now() - cachedAt > (cached.supply && cached.sentiment && cached.change ? 300000 : 30000)) {
       inFlight ??= (async () => {
-        const [supply, sentiment, change] = await Promise.allSettled([
+        const [primarySupply, sentiment, change, fallbackSupply] = await Promise.allSettled([
           readJson(SUPPLY_URL, fetchImpl).then(data => parseSupply(data, now())),
           readJson(SENTIMENT_URL, fetchImpl).then(data => parseSentiment(data, now())),
           readJson(CHANGE_URL, fetchImpl).then(data=>parseChange(data,now())),
+          readJson(SUPPLY_FALLBACK_URL, fetchImpl).then(data => parseFallbackSupply(data, now())),
         ]);
-        cached = {change:change.status==='fulfilled'?change.value:null,supply: supply.status === 'fulfilled' ? supply.value : null,
-          sentiment: sentiment.status === 'fulfilled' ? sentiment.value : null};
+        // Preserve valid observations across transient upstream failures.
+        const newest = (...observations) => observations.filter(Boolean)
+          .sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+        const fulfilled = result => result.status === 'fulfilled' ? result.value : null;
+        cached = {
+          supply: newest(fulfilled(primarySupply), fulfilled(fallbackSupply), cached?.supply),
+          sentiment: newest(fulfilled(sentiment), cached?.sentiment),
+          change: newest(fulfilled(change), cached?.change),
+        };
         cachedAt = now();
       })().finally(() => {inFlight = undefined;});
       await inFlight;
@@ -82,7 +100,13 @@ export function createMarketOverviewHandler({fetchImpl = fetch, now = Date.now} 
     };
     const available = result.supply || result.sentiment || result.change;
     res.statusCode = available ? 200 : 503;
-    res.setHeader('Cache-Control', available ? 'public, max-age=0, s-maxage=300' : 'no-store');
+    const ttl = Math.floor(Math.min(
+      result.supply ? SUPPLY_MAX_AGE - (now() - result.supply.updatedAt) : 30000,
+      result.sentiment ? SENTIMENT_MAX_AGE - (now() - result.sentiment.updatedAt) : 30000,
+      result.change ? CHANGE_MAX_AGE - (now() - result.change.updatedAt) : 30000,
+      300000,
+    ) / 1000);
+    res.setHeader('Cache-Control', available && ttl > 0 ? 'public, max-age=0, s-maxage=' + ttl : 'no-store');
     res.end(JSON.stringify(result));
   };
 }
