@@ -8,6 +8,7 @@ import {useLightningAddress} from '../features/receive/hooks/useLightningAddress
 import GetYourSatsPos from '../getyoursats/PosPage';
 import {featureAvailability} from '../getyoursats/featureAvailability';
 import PosErrorBoundary from '../components/PosErrorBoundary';
+import {rampnowQuote} from '../getyoursats/rampnowQuote';
 import PartnerBuyDialog from '../getyoursats/PartnerBuyDialog';
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useWallet } from '../contexts/WalletContext';
@@ -113,6 +114,7 @@ const WalletPage: React.FC<WalletPageProps> = ({
   useStatusBarColor(STATUS_BAR_WALLET_GLASS);
 
   const { historyOpen, setHistoryOpen, gysPosOpen, setGysPosOpen, navigate } = useWalletNavigation(onReturnToWallet, onOpenSettings);
+  const externalBtcQuote = rampnowQuote(import.meta.env.VITE_RAMP_NOW_PUBLIC_ENABLED, import.meta.env.VITE_RAMP_NOW_PUBLIC_KEY, network);
   const [partnerBuyOpen,setPartnerBuyOpen] = useState(false);
   const primaryLightningAddress = useLightningAddress();
   const [isSendDialogOpen, setIsSendDialogOpen] = useState(false);
@@ -468,7 +470,7 @@ const WalletPage: React.FC<WalletPageProps> = ({
 
       {/* Side Menu */}
       {gysPosOpen&&<PosErrorBoundary onClose={()=>setGysPosOpen(false)}><GetYourSatsPos onClose={()=>setGysPosOpen(false)}/></PosErrorBoundary>}
-      {partnerBuyOpen&&<PartnerBuyDialog network={network} onClose={()=>setPartnerBuyOpen(false)}/>}
+      {partnerBuyOpen&&(externalBtcQuote || featureAvailability.buyBitcoin)&&<PartnerBuyDialog rampnowUrl={externalBtcQuote} network={network} onClose={()=>setPartnerBuyOpen(false)}/>}
       <SideMenu
         isOpen={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
@@ -479,6 +481,7 @@ const WalletPage: React.FC<WalletPageProps> = ({
         onOpenDca={onOpenDca}
         onOpenScan={handleScanFromWallet}
         onOpenMerchantPos={()=>setGysPosOpen(true)}
+        externalBtcAvailable={Boolean(externalBtcQuote)}
         onOpenPartnerBuy={()=>setPartnerBuyOpen(true)}
         onOpenRefund={() => onOpenGetRefund('menu')}
         hasRejectedDeposits={hasRejectedDeposits}
