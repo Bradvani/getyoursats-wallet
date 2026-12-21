@@ -1472,7 +1472,7 @@ export function useBreezSdk(
       // (D) Legacy flow: web, or native with no stored seed.
       if (useLegacy) {
         let savedMnemonic: string | null = null;
-        let passkey = false;
+        let passkey: boolean;
         try {
           passkey = isPasskeyMode();
           if (passkey) checkBrowserRecovery();
