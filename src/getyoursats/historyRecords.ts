@@ -6,6 +6,12 @@ import {paymentMethodLabel} from '../utils/paymentDescription';
 export type HistoryDirection = 'all' | 'send' | 'receive';
 export type HistoryStatus = 'all' | 'pending' | 'completed' | 'failed';
 
+// SDK timestamps are seconds. Reserve zero for missing dates and keep them last.
+const MAX_DATE_SECONDS = 8_640_000_000_000;
+function historyTime(seconds: number): number {
+  return Number.isFinite(seconds) && seconds > 0 && seconds <= MAX_DATE_SECONDS ? seconds : 0;
+}
+
 /** Search only fields we can derive locally from the connected wallet SDK. */
 export function selectHistory(
   records: Payment[],
@@ -22,7 +28,7 @@ export function selectHistory(
       (!normalized || [tx.id, tx.paymentType, tx.method, tx.status, paymentRecipient(tx,identity), paymentMethodLabel(tx,identity)]
         .some(value => String(value ?? '').toLowerCase().includes(normalized)))
     )
-    .sort((a, b) => b.timestamp - a.timestamp);
+    .sort((a, b) => historyTime(b.timestamp) - historyTime(a.timestamp));
 }
 
 /** Escape Excel-style formula injection and CSV delimiters before downloading. */
@@ -34,9 +40,8 @@ function csvCell(value: string): string {
 export function historyToCsv(records: Payment[]): string {
   const columns = ['Date UTC', 'Payment ID', 'Direction', 'Network', 'Status', 'Amount base units', 'Fee base units', 'Asset', 'Decimals'];
   const rows = records.map(tx => {
-    const timestamp = Number.isFinite(tx.timestamp) && tx.timestamp > 0
-      ? new Date(tx.timestamp * 1000).toISOString()
-      : '';
+    const seconds = historyTime(tx.timestamp);
+    const timestamp = seconds ? new Date(seconds * 1000).toISOString() : '';
     const token=getTokenAmountFromPayment(tx);
     return [
       timestamp,
