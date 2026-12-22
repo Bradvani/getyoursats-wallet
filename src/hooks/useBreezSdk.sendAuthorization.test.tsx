@@ -273,6 +273,48 @@ describe('native recovery after a positive storage probe', () => {
     }
   });
 
+  it.each([false, true])('preserves both native records when device unlock needs retry: %s', async (retry) => {
+    mocks.native.mockReturnValue(true);
+    mocks.secureSupported.mockReturnValue(true);
+    mocks.deviceSupported.mockReturnValue(true);
+    vi.mocked(secureStorage.hasStoredSeed).mockResolvedValue(true);
+    vi.mocked(secureStorage.retrieveSeed).mockResolvedValue(nextSeed);
+    vi.mocked(deviceOnlyStorage.hasStoredSeed).mockResolvedValue(true);
+    vi.mocked(deviceOnlyStorage.retrieveSeed).mockResolvedValue(seed);
+    if (retry) {
+      vi.mocked(deviceOnlyStorage.retrieveSeed).mockRejectedValueOnce(new SecureStorageError('UNKNOWN', 'fixture'));
+    }
+
+    const {result} = renderHook(() => useBreezSdk(vi.fn()));
+    if (retry) {
+      await waitFor(() => expect(result.current.startupState).toBe('native-locked'));
+      expect(mocks.connect).not.toHaveBeenCalled();
+      // A transient negative presence check must not redirect the retry.
+      vi.mocked(deviceOnlyStorage.hasStoredSeed).mockResolvedValue(false);
+      await act(async () => { await result.current.retryUnlock(); });
+    }
+    await waitFor(() => expect(result.current.startupState).toBe('connected'));
+    expect(deviceOnlyStorage.retrieveSeed).toHaveBeenCalledTimes(retry ? 2 : 1);
+    expect(secureStorage.retrieveSeed).not.toHaveBeenCalled();
+    expect(secureStorage.clearSeed).not.toHaveBeenCalled();
+    expect(deviceOnlyStorage.clearSeed).not.toHaveBeenCalled();
+    expect(mocks.deviceStore).not.toHaveBeenCalled();
+    expect(mocks.secureStore).not.toHaveBeenCalled();
+    expect(mocks.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the biometric record when a saved phrase is present', async () => {
+    mocks.native.mockReturnValue(true);
+    mocks.secureSupported.mockReturnValue(true);
+    mocks.savedMnemonic.mockReturnValue('disposable legacy fixture');
+    vi.mocked(secureStorage.hasStoredSeed).mockResolvedValue(true);
+    mocks.connect.mockRejectedValueOnce(new Error('offline fixture'));
+    const {result} = renderHook(() => useBreezSdk(vi.fn()));
+    await waitFor(() => expect(result.current.error).toBeTruthy());
+    expect(secureStorage.clearSeed).not.toHaveBeenCalled();
+    expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+  });
+
   for (const [tier, storage] of [['biometric', secureStorage], ['device', deviceOnlyStorage]] as const) {
     it.each(['KEY_INVALIDATED', 'NO_STORED_SEED', 'BIOMETRIC_NOT_ENROLLED'] as const)(
       `${tier} keeps the wallet locked through startup and retry on %s`, async (code) => {
