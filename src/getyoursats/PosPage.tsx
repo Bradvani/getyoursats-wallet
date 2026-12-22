@@ -160,7 +160,7 @@ export default function PosPage({onClose}:{onClose:()=>void}){
       if(!sats)throw new Error('The amount must equal at least one satoshi.');
       if(!walletIdentity)throw new Error('Wallet identity is still loading. Retry the charge.');
       const response=await sdk.receivePayment({paymentMethod:{
-        type:'bolt11Invoice',description:(note.trim()||'Payment').slice(0,200),amountSats:sats
+        type:'bolt11Invoice',description:{type:'memo',memo:(note.trim()||'Payment').slice(0,200)},amountSats:sats
       }});
       const validated=validatePosInvoiceResponse(response);
       const parsed=await sdk.parse(validated.invoice);
