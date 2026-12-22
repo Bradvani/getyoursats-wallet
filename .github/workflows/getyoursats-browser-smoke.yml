@@ -7,7 +7,8 @@ permissions:
 jobs:
   setup-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    # Full browser matrix plus evidence upload reached 35 minutes on run 50761876402.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
