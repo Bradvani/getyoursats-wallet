@@ -29,6 +29,19 @@ describe('SDK-backed transaction history', () => {
     expect(csv).toContain('Date UTC,Payment ID,Direction,Network,Status,Amount base units,Fee base units,Asset,Decimals');
     expect(csv).not.toContain('INR');
   });
+  it('keeps undated payments last without disturbing the order of dated payments', () => {
+    const missing = pay('missing','send','pending',NaN);
+    const overflow = pay('overflow','receive','completed',8_640_000_000_001);
+    const mixed = [records[2], missing, records[1], overflow, records[0]];
+    expect(selectHistory(mixed,'','all','all').map(tx => tx.id))
+      .toEqual(['sent-2','received-1','sent-3','missing','overflow']);
+  });
+  it.each([NaN, Infinity, -1, 0, 8_640_000_000_001])('exports the entire history with a blank date for %s', timestamp => {
+    const undated = pay('undated','send','completed',timestamp);
+    const rows = historyToCsv([undated, records[0]]).split('\r\n');
+    expect(rows[1]).toBe('"","undated","send","lightning","completed","123456789","23","sats","0"');
+    expect(rows[2]).toMatch(/^"2024-07-03T09:46:40.000Z","received-1",/);
+  });
   it('escapes untrusted SDK IDs against CSV formulas and cell breaks', () => {
     const evil = pay('=WEBSERVICE("https://example.invalid")\r\nrow','send','completed',1720000000);
     const csv = historyToCsv([evil]);
