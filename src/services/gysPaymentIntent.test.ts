@@ -54,6 +54,24 @@ describe('durable direct payment authorization',()=>{
     expect(hasPendingGysPaymentIntent()).toBe(false);
     await expect(checkGysPaymentIntent(identity,missing)).resolves.toBeUndefined();
   });
+  it('keeps the reservation when browser locks disappear before reconciliation',async()=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const locks=navigator.locks;
+    const lookup=vi.fn(async()=>({payment:{id:intent.id,status:'completed'} as Payment}));
+    Object.defineProperty(navigator,'locks',{configurable:true,value:undefined});
+    try{
+      await expect(checkGysPaymentIntent(identity,lookup)).rejects.toThrow('Check payment history');
+      await expect(reserveGysPaymentIntent(identity,{...intent,id:'retry'},lookup)).rejects.toThrow('Check payment history');
+      expect(lookup).not.toHaveBeenCalled();
+      expect(hasPendingGysPaymentIntent()).toBe(true);
+    }finally{
+      Object.defineProperty(navigator,'locks',{configurable:true,value:locks});
+    }
+
+    await expect(checkGysPaymentIntent(identity,lookup)).rejects.toThrow('Check payment history');
+    expect(lookup).toHaveBeenCalledExactlyOnceWith({paymentId:intent.id});
+    expect(hasPendingGysPaymentIntent()).toBe(false);
+  });
   it('reserves only one of two concurrent confirmations',async()=>{
     const results=await Promise.allSettled([
       reserveGysPaymentIntent(identity,intent,missing),
