@@ -11,6 +11,8 @@ export function normalizeDecimalInput(raw: string): string {
     ? (value.lastIndexOf(',') > value.lastIndexOf('.') ? ',' : '.') : null;
   if (decimal) {
     const index = value.lastIndexOf(decimal);
+    // A decimal mark cannot also group digits in the integer part.
+    if (value.indexOf(decimal) !== index) return raw;
     const integer = value.slice(0, index).replace(/\./g, ',');
     const fraction = value.slice(index + 1);
     if (groupedInteger(integer) && /^\d+$/.test(fraction)) return `${integer.replace(/,/g, '')}.${fraction}`;
@@ -31,6 +33,8 @@ export function normalizeDecimalInput(raw: string): string {
 export function normalizeIntegerInput(raw: string): string {
   const value = raw.trim();
   if (/^\d*$/.test(value)) return value;
+  // A comma alongside space grouping may be a decimal mark, even in sats mode.
+  if (value.includes(',') && /[ \u00a0\u202f]/.test(value)) return raw;
   const grouped = value.replace(/[ \u00a0\u202f]/g, ',');
   return groupedInteger(grouped) ? grouped.replace(/,/g, '') : raw;
 }
