@@ -33,6 +33,8 @@ export function normalizeDecimalInput(raw: string): string {
 export function normalizeIntegerInput(raw: string): string {
   const value = raw.trim();
   if (/^\d*$/.test(value)) return value;
+  // A comma alongside space grouping may be a decimal mark, even in sats mode.
+  if (value.includes(',') && /[ \u00a0\u202f]/.test(value)) return raw;
   const grouped = value.replace(/[ \u00a0\u202f]/g, ',');
   return groupedInteger(grouped) ? grouped.replace(/,/g, '') : raw;
 }
