@@ -198,10 +198,12 @@ function isPersistedSeedBlob(value: unknown): value is PersistedSeedBlob {
   if (typeof v.seed !== 'object' || v.seed === null) return false;
   const s = v.seed as Record<string, unknown>;
   if (s.type === 'mnemonic') {
-    return typeof s.mnemonic === 'string';
+    return typeof s.mnemonic === 'string' && s.mnemonic.trim().length > 0
+      && (s.passphrase == null || typeof s.passphrase === 'string');
   }
   if (s.type === 'entropy') {
-    return Array.isArray(s.bytes);
+    return Array.isArray(s.bytes) && s.bytes.length > 0
+      && s.bytes.every(byte => typeof byte === 'number' && Number.isInteger(byte) && byte >= 0 && byte <= 255);
   }
   return false;
 }
@@ -521,21 +523,23 @@ class NativeSecureStorage implements DrainOnlySecureStorage {
  * identical across biometric / device-only — only the on-disk encryption
  * policy differs — so parsing is tier-agnostic.
  */
+// Only the platform can report key invalidation. Unreadable data may
+// belong to a newer build and must stay available for recovery.
 function decodeStoredSeedBlob(raw: string, operation: string): Seed {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    logSecureStorageFailure(operation, 'KEY_INVALIDATED');
+    logSecureStorageFailure(operation, 'UNKNOWN');
     throw new SecureStorageError(
-      'KEY_INVALIDATED',
+      'UNKNOWN',
       'Stored seed blob is not valid JSON.',
     );
   }
   if (!isPersistedSeedBlob(parsed)) {
-    logSecureStorageFailure(operation, 'KEY_INVALIDATED');
+    logSecureStorageFailure(operation, 'UNKNOWN');
     throw new SecureStorageError(
-      'KEY_INVALIDATED',
+      'UNKNOWN',
       'Stored seed blob has an unexpected shape.',
     );
   }
