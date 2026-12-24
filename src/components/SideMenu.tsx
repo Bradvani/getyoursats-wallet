@@ -165,7 +165,7 @@ const SideMenu: React.FC<SideMenuProps> = ({ isOpen, onClose, onLogout, onOpenSe
       onClick: () => closeDrawerThen(onOpenScan)
     }] : []),
     ...(onOpenPractice ? [{
-      icon: <CurrencyIcon />, label: 'Sats Tap · Practice', onClick: () => closeDrawerThen(onOpenPractice)
+      icon: <CurrencyIcon />, label: 'Trade · Sats Tap (practice)', onClick: () => closeDrawerThen(onOpenPractice)
     }] : []),
     ...(onOpenMerchantPos ? [{
       icon: <ArrowDownIcon />,

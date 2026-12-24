@@ -1,0 +1,95 @@
+.stc {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  color: var(--ink, #f9fafb);
+  font:
+    500 12px/1.35 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+dialog.stc[open] {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-width: none;
+  max-height: none;
+  height: 100dvh;
+  margin: 0;
+  background: var(--panel, #17181b);
+  border: 0;
+  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+}
+.stc .stc-tools,
+.stc .stc-readout {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.stc .stc-tools {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line, #35383c);
+  padding-bottom: 5px;
+}
+.stc .stc-tools button,
+.stc .stc-readout button {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  min-height: 36px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0 5px;
+  cursor: pointer;
+}
+.stc .stc-tools button:nth-last-child(-n + 3) {
+  font-size: 19px;
+}
+.stc .stc-tools button[aria-pressed='true'],
+.stc .stc-tools button:hover,
+.stc .stc-readout button {
+  background: color-mix(in srgb, var(--accent, #ff972b) 16%, transparent);
+  color: var(--ink, #f9fafb);
+}
+.stc .stc-tools button[aria-pressed='true'] {
+  box-shadow: inset 0 -2px var(--accent, #ff972b);
+}
+.stc .stc-readout {
+  gap: 4px 12px;
+  font-size: 11px;
+  color: var(--muted, #afb6c3);
+  margin: 8px 0;
+}
+.stc .stc-readout b {
+  color: var(--ink, #f9fafb);
+  font-weight: 550;
+}
+.stc .stc-frame {
+  display: block;
+  margin: 0;
+  width: 100%;
+  height: clamp(176px, 28dvh, 360px);
+  flex: 1;
+  min-height: 146px;
+}
+.stc .stc-frame svg {
+  display: block;
+  touch-action: pan-y;
+  cursor: crosshair;
+  user-select: none;
+}
+dialog.stc .stc-frame svg {
+  touch-action: none;
+}
+.stc .stc-frame text {
+  fill: var(--muted, #afb6c3);
+  font:
+    500 11px system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,6 +1,6 @@
 # Sats Tap and conversion revenue
 
-Both settings default off. There are no new payment permissions, storage keys or backend endpoints.
+Both settings default off. Practice uses a dedicated browser storage key. There are no new payment permissions or backend endpoints.
 
 ## USDC and USDT
 
@@ -14,7 +14,7 @@ https://sdk-doc-spark.breez.technology/guide/cross_chain_partner_fees.html
 
 ## Sats Tap
 
-Enable VITE_SATS_TAP_PRACTICE=true on an internal preview. Use the side menu to open practice. Test long and short, stale quotes, closing and resetting. Data comes from the wallet indicative rates, typically refreshed once a minute. The simulator has one isolated position and 100,000 virtual sats per session. It uses an inverse price ratio, rounds P&L to sats and rounds each illustrative 0.1% fee up. It has no continuous liquidation monitoring, trading wallet or live venue connection.
+Enable VITE_SATS_TAP_PRACTICE=true for integrated preview testing. The standalone practice build uses sats-tap.config.mjs. The local simulator now persists virtual funds and multiple positions. See [engineering record](sats-tap-engineering.md) for scope, controls and rollback.
 
 Before any live implementation, obtain written embedded distribution and market data rights, supported territories, partner-hosted eligibility checks, individual account authorization without sharing API secrets, sandbox access and fee attribution terms. Specify net fee basis, rebates, reversals, payout frequency and signed reports. Reconcile by unique fill ID. No commercial rate is assumed.
 
