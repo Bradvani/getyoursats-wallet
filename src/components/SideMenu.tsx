@@ -68,6 +68,7 @@ interface SideMenuProps {
   onOpenFiatCurrencies?: () => void;
   onOpenDca: () => void;
   onOpenScan?: () => void;
+  onOpenPractice?: () => void;
   onOpenMerchantPos?: () => void;
   externalBtcAvailable?: boolean;
   onOpenPartnerBuy?: () => void;
@@ -75,7 +76,7 @@ interface SideMenuProps {
   hasRejectedDeposits?: boolean;
 }
 
-const SideMenu: React.FC<SideMenuProps> = ({ isOpen, onClose, onLogout, onOpenSettings, onOpenHistory, onOpenDca, onOpenScan, onOpenMerchantPos, externalBtcAvailable, onOpenPartnerBuy, onOpenRefund, hasRejectedDeposits = false }) => {
+const SideMenu: React.FC<SideMenuProps> = ({ isOpen, onClose, onLogout, onOpenSettings, onOpenHistory, onOpenDca, onOpenScan, onOpenPractice, onOpenMerchantPos, externalBtcAvailable, onOpenPartnerBuy, onOpenRefund, hasRejectedDeposits = false }) => {
   // While the drawer is open, push the solid spark-surface tone over
   // the wallet page's glass tint so the status bar matches the drawer
   // panel's solid bg. Tied to isOpen so popping happens on close.
@@ -162,6 +163,9 @@ const SideMenu: React.FC<SideMenuProps> = ({ isOpen, onClose, onLogout, onOpenSe
       icon: <QrCodeIcon />,
       label: copy.scan,
       onClick: () => closeDrawerThen(onOpenScan)
+    }] : []),
+    ...(onOpenPractice ? [{
+      icon: <CurrencyIcon />, label: 'Sats Tap · Practice', onClick: () => closeDrawerThen(onOpenPractice)
     }] : []),
     ...(onOpenMerchantPos ? [{
       icon: <ArrowDownIcon />,

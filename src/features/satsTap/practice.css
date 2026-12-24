@@ -1,0 +1,14 @@
+.tap-lab{margin:auto;width:min(94vw,420px);max-height:92dvh;overflow:auto;border:1px solid #393532;border-radius:24px;background:#151516;color:#fafafa;padding:22px;font:500 15px/1.45 system-ui;font-variant-numeric:tabular-nums;color-scheme:dark}
+.tap-lab::backdrop{background:#000b}
+.tap-lab :is(header,div,label,footer){display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:12px 0}
+.tap-lab strong{font-size:23px}
+.tap-lab small,.tap-lab output{color:#ffad52}
+.tap-lab small{text-transform:uppercase;letter-spacing:.12em;margin-right:auto}
+.tap-lab section{background:linear-gradient(125deg,#492d17,#221e1b);border-radius:16px;padding:16px}
+.tap-lab h2{font-size:30px;font-weight:700;letter-spacing:-.04em;margin:4px 0 10px}
+.tap-lab p{color:#c6c4c2;font-size:13px;margin:10px 0}
+.tap-lab :is(button,input,select){background:#303033;border:1px solid #535354;border-radius:12px;min-height:44px;padding:9px 14px;color:white;font-size:16px}
+.tap-lab :is(input,select){width:46%;text-align:right}
+.tap-lab footer button,.tap-lab>button{flex:1;background:#ffa33b;color:#181513;font-weight:700;border:none}
+.tap-lab footer button+button{background:#ebe9e7}
+.tap-lab button:disabled{opacity:.5}

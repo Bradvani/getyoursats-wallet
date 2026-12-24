@@ -14,7 +14,10 @@ const rows: Record<AppLanguage, readonly [string, string, string]> = {
 };
 
 export function crossChainFeeCopy(language: AppLanguage) {
-  const [serviceFee, included, unavailable] = rows[language];
+  const [serviceFee, generic, unavailable] = rows[language];
+  // Display only. Breez includes any partner charge in the prepared quote.
+  const included = import.meta.env.VITE_CONFIRMED_BREEZ_FEE_BPS === '25'
+    ? generic.replace('GetYourSats', 'GetYourSats (0.25%)') : generic;
   const [estimatedCost, includedServiceFee, networkFeeLimit, maximumDebit] = sendRows[language];
   return { serviceFee, included, unavailable, estimatedCost, includedServiceFee, networkFeeLimit, maximumDebit };
 }
