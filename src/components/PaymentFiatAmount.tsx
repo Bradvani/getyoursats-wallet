@@ -23,6 +23,14 @@ export default function PaymentFiatAmount({sats,payment,className=''}:Props){
   const timer=window.setInterval(()=>setNow(Date.now()),30000);
   return()=>{window.removeEventListener('gys:fiat-pref-changed',sync);document.removeEventListener('visibilitychange',sync);window.clearInterval(timer);window.clearTimeout(first);};
  },[fetchedAt]);
+ // A review may open between refreshes. Expire the displayed quote on
+ // the first millisecond beyond its inclusive freshness window.
+ useEffect(()=>{
+  if(!fetchedAt || now<fetchedAt || now-fetchedAt>FIAT_ESTIMATE_MAX_AGE_MS)return;
+  const delay=fetchedAt+FIAT_ESTIMATE_MAX_AGE_MS+1-Date.now();
+  const expiry=setTimeout(()=>setNow(Date.now()),Math.max(0,delay));
+  return()=>clearTimeout(expiry);
+ },[fetchedAt,now]);
  // Token base units are not satoshis. Preserve their existing denomination;
  // do not invent a BTC conversion or assume a stablecoin's market peg.
  if(payment&&getTokenAmountFromPayment(payment))return null;
