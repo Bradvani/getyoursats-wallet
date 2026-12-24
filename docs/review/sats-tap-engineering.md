@@ -27,3 +27,9 @@ All remaining items below are design requirements. No live provider account, inv
 ## Commercial and distribution dependencies
 
 See [venue review and unsent proposal](sats-tap-providers.md) and [model and reporting](sats-tap-economics.md). No outreach authorised. Prefer educational practice cards and opt-in journals before any referral channel. Keep ChainReaction education distinct from a trading solicitation. No leverage rewards. Validate retention through opt-in aggregate measurement before paid acquisition.
+
+## Verification log
+
+- Standalone preview [review URL](https://getyoursats-wallet-iqqgnkvd2-bradvani-8798.vercel.app/sats-tap.html) uses the existing protected Vercel wallet project. HTML, compiled JS, CSS and BTC rate response returned 200 through Vercel. The preview uses a minimal dependency manifest and the existing server rate handler. It does not replace the primary build.
+- Local Vitest using the repository's happy-dom setup passed 35 practice tests. Node 24 ran three report tests and four offline SQLite settlement scenarios. Run node --test tests/sats-tap-*.test.mjs. The latter is an acceptance model with synthetic authenticated facts, not connected payment code. It covers amount/account/expiry binding, duplicate reservation, timeout across reopen, delayed withdrawal during suspension, failure and dispute.
+- Additional touch-emulated Chromium checks passed theme switch, zoom, fullscreen, cancellation, review invalidation, short position, outage freeze, recovery and PNG export. No trades, payments or counterparty messages were initiated.
