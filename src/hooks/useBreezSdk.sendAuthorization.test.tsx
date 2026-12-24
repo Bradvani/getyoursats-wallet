@@ -1,6 +1,7 @@
 import {act, cleanup, renderHook, waitFor} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {BreezSdk, Seed} from '@breeztech/breez-sdk-spark';
+import {deviceOnlyStorage, secureStorage, SecureStorageError} from '../services/secureStorage';
 import {useBreezSdk} from './useBreezSdk';
 
 const mocks = vi.hoisted(() => ({
@@ -45,7 +46,9 @@ vi.mock('../services/passkeyPrfProvider', () => ({
   LEGACY_RP_ID: 'wallet.getyoursats.com', SHARED_RP_ID: 'getyoursats.com', rpId: 'getyoursats.com',
 }));
 vi.mock('../services/secureStorage', () => ({
-  SecureStorageError: class extends Error {}, resetSecureStorageInit: vi.fn(),
+  SecureStorageError: class extends Error {
+    constructor(readonly code: string, message: string) { super(message); }
+  }, resetSecureStorageInit: vi.fn(),
   secureStorage: {
     isSupported: mocks.secureSupported, hasStoredSeed: vi.fn(async () => false),
     storeSeed: mocks.secureStore, retrieveSeed: vi.fn(), clearSeed: vi.fn(async () => {}),
@@ -260,4 +263,111 @@ describe('send authorization at wallet connection boundaries', () => {
     expect(result.current.sdk).toBeNull();
     expect(result.current.isConnected).toBe(false);
   });
+});
+
+describe('native recovery after a positive storage probe', () => {
+  afterEach(() => {
+    for (const storage of [secureStorage, deviceOnlyStorage]) {
+      vi.mocked(storage.hasStoredSeed).mockResolvedValue(false);
+      vi.mocked(storage.retrieveSeed).mockReset();
+    }
+  });
+
+  it.each([false, true])('keeps biometric unlock read-only when retry is needed: %s', async (retry) => {
+    mocks.native.mockReturnValue(true);
+    mocks.secureSupported.mockReturnValue(true);
+    mocks.deviceSupported.mockReturnValue(true);
+    vi.mocked(secureStorage.hasStoredSeed).mockResolvedValue(true);
+    vi.mocked(secureStorage.retrieveSeed).mockResolvedValue(seed);
+    vi.mocked(deviceOnlyStorage.retrieveSeed).mockResolvedValue(nextSeed);
+    if (retry) {
+      vi.mocked(secureStorage.retrieveSeed).mockRejectedValueOnce(new SecureStorageError('USER_CANCELLED', 'fixture'));
+    }
+
+    const {result} = renderHook(() => useBreezSdk(vi.fn()));
+    if (retry) {
+      await waitFor(() => expect(result.current.startupState).toBe('native-locked'));
+      expect(mocks.connect).not.toHaveBeenCalled();
+      vi.mocked(secureStorage.hasStoredSeed).mockResolvedValue(false);
+      vi.mocked(deviceOnlyStorage.hasStoredSeed).mockResolvedValue(true);
+      await act(async () => { await result.current.retryUnlock(); });
+    }
+    await waitFor(() => expect(result.current.startupState).toBe('connected'));
+    expect(secureStorage.retrieveSeed).toHaveBeenCalledTimes(retry ? 2 : 1);
+    expect(deviceOnlyStorage.retrieveSeed).not.toHaveBeenCalled();
+    expect(mocks.connect).toHaveBeenCalledTimes(1);
+    expect(mocks.deviceStore).not.toHaveBeenCalled();
+    expect(mocks.secureStore).not.toHaveBeenCalled();
+    expect(secureStorage.clearSeed).not.toHaveBeenCalled();
+    expect(deviceOnlyStorage.clearSeed).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('preserves both native records when device unlock needs retry: %s', async (retry) => {
+    mocks.native.mockReturnValue(true);
+    mocks.secureSupported.mockReturnValue(true);
+    mocks.deviceSupported.mockReturnValue(true);
+    vi.mocked(secureStorage.hasStoredSeed).mockResolvedValue(true);
+    vi.mocked(secureStorage.retrieveSeed).mockResolvedValue(nextSeed);
+    vi.mocked(deviceOnlyStorage.hasStoredSeed).mockResolvedValue(true);
+    vi.mocked(deviceOnlyStorage.retrieveSeed).mockResolvedValue(seed);
+    if (retry) {
+      vi.mocked(deviceOnlyStorage.retrieveSeed).mockRejectedValueOnce(new SecureStorageError('UNKNOWN', 'fixture'));
+    }
+
+    const {result} = renderHook(() => useBreezSdk(vi.fn()));
+    if (retry) {
+      await waitFor(() => expect(result.current.startupState).toBe('native-locked'));
+      expect(mocks.connect).not.toHaveBeenCalled();
+      // A transient negative presence check must not redirect the retry.
+      vi.mocked(deviceOnlyStorage.hasStoredSeed).mockResolvedValue(false);
+      await act(async () => { await result.current.retryUnlock(); });
+    }
+    await waitFor(() => expect(result.current.startupState).toBe('connected'));
+    expect(deviceOnlyStorage.retrieveSeed).toHaveBeenCalledTimes(retry ? 2 : 1);
+    expect(secureStorage.retrieveSeed).not.toHaveBeenCalled();
+    expect(secureStorage.clearSeed).not.toHaveBeenCalled();
+    expect(deviceOnlyStorage.clearSeed).not.toHaveBeenCalled();
+    expect(mocks.deviceStore).not.toHaveBeenCalled();
+    expect(mocks.secureStore).not.toHaveBeenCalled();
+    expect(mocks.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the biometric record when a saved phrase is present', async () => {
+    mocks.native.mockReturnValue(true);
+    mocks.secureSupported.mockReturnValue(true);
+    mocks.savedMnemonic.mockReturnValue('disposable legacy fixture');
+    vi.mocked(secureStorage.hasStoredSeed).mockResolvedValue(true);
+    mocks.connect.mockRejectedValueOnce(new Error('offline fixture'));
+    const {result} = renderHook(() => useBreezSdk(vi.fn()));
+    await waitFor(() => expect(result.current.error).toBeTruthy());
+    expect(secureStorage.clearSeed).not.toHaveBeenCalled();
+    expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+  });
+
+  for (const [tier, storage] of [['biometric', secureStorage], ['device', deviceOnlyStorage]] as const) {
+    it.each(['KEY_INVALIDATED', 'NO_STORED_SEED', 'BIOMETRIC_NOT_ENROLLED'] as const)(
+      `${tier} keeps the wallet locked through startup and retry on %s`, async (code) => {
+        mocks.native.mockReturnValue(true);
+        mocks.secureSupported.mockReturnValue(true);
+        mocks.deviceSupported.mockReturnValue(true);
+        vi.mocked(storage.hasStoredSeed).mockResolvedValue(true);
+        vi.mocked(storage.retrieveSeed).mockRejectedValue(new SecureStorageError(code, 'fixture'));
+        const {result} = renderHook(() => useBreezSdk(vi.fn()));
+        await waitFor(() => expect(result.current.startupState).toBe('native-locked'));
+        expect(result.current.error).toBeTruthy();
+        await act(async () => { await result.current.retryUnlock(); });
+        expect(storage.retrieveSeed).toHaveBeenCalledTimes(2);
+        expect(result.current.startupState).toBe('native-locked');
+        expect(result.current.error).toBeTruthy();
+        expect(result.current.isLoading).toBe(false);
+        expect(mocks.connect).not.toHaveBeenCalled();
+        for (const vault of [secureStorage, deviceOnlyStorage]) {
+          expect(vault.clearSeed).not.toHaveBeenCalled();
+        }
+        expect(mocks.secureStore).not.toHaveBeenCalled();
+        expect(mocks.deviceStore).not.toHaveBeenCalled();
+        expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+      },
+    );
+  }
 });

@@ -102,13 +102,27 @@ async function initSdkLogging() {
 // Types
 // ============================================
 
+function nativeUnlockMessage(error: unknown): string {
+  if (error instanceof SecureStorageError) {
+    switch (error.code) {
+      case 'KEY_INVALIDATED':
+        return 'Your device can no longer unlock this wallet. Check your recovery backup before erasing any data.';
+      case 'NO_STORED_SEED':
+        return 'The selected wallet is unavailable. Try again and check your backup before resetting this device.';
+      case 'BIOMETRIC_NOT_ENROLLED':
+        return 'Biometric authentication is not set up on this device.';
+    }
+  }
+  return 'Could not reconnect. Please try again.';
+}
+
 /**
  * Coarse-grained state machine for startup / lock screen routing:
  * - `'loading'`: mount, auto-reconnect in progress (spinner).
  * - `'no-wallet'`: no credentials persisted (welcome / onboarding).
  * - `'native-unlocking'`: auth ceremony in flight (biometric on native,
  *   WebAuthn on web). Router shows branded UnlockingPage placeholder.
- * - `'native-locked'`: biometric cancelled or locked out (interactive
+ * - `'native-locked'`: unlock cancelled or failed (interactive
  *   UnlockPage with retry + re-onboard escape).
  * - `'connected'`: SDK is connected to a wallet.
  */
@@ -272,6 +286,7 @@ export function useBreezSdk(
   // retryUnlock on their own schedules, and BiometricPrompt crashes
   // if authenticate() is called while another prompt is already live.
   const retryUnlockInFlightRef = useRef(false);
+  const retryVaultRef = useRef<'device' | 'biometric' | null>(null);
   const nativeClaimInFlightRef = useRef<number | null>(null);
   const nativeWalletEpochRef = useRef(0);
   const nativeReadRevisionRef = useRef(0);
@@ -620,6 +635,7 @@ export function useBreezSdk(
 
       await recoverNativeAddress(connectedSdk, seed, cfg, connectionEpoch);
       setIsConnected(true);
+      retryVaultRef.current = null;
       setStartupState('connected');
       setIsLoading(false);
       // Total covers connect + persist + the local reads above; deposits
@@ -807,6 +823,7 @@ export function useBreezSdk(
     setCelebrationPayment(null);
     setNeedsPasskeyMigration(false);
     setIsLoading(false);
+    retryVaultRef.current = null;
     setStartupState('no-wallet');
     clearNetworkOverride();
     showToast('success', 'Successfully logged out');
@@ -1169,32 +1186,14 @@ export function useBreezSdk(
     setError(null);
     setIsLoading(true);
     try {
-      // Device-only is the default tier; the bound tier only exists on
-      // pre-app-lock installs. With nothing bound there is no biometric
-      // to retry, so this is a plain reconnect retry after a failed
-      // silent start.
-      if (!(await secureStorage.hasStoredSeed())) {
-        logger.info(LogCategory.AUTH, 'retryUnlock:deviceOnlyReconnect');
-        const seed = await deviceOnlyStorage.retrieveSeed();
-        await connectWallet(seed, false, undefined, 'secureStorage');
-        return;
-      }
-      logger.info(LogCategory.AUTH, 'retryUnlock:callingRetrieveSeed');
-      const seed = await secureStorage.retrieveSeed();
+      // A later presence probe can fail or point to a different wallet.
+      // Retry the tier selected at startup without copying or deleting either record.
+      const tier = retryVaultRef.current ?? (await secureStorage.hasStoredSeed() ? 'biometric' : 'device');
+      retryVaultRef.current = tier;
+      logger.info(LogCategory.AUTH, tier === 'device' ? 'retryUnlock:deviceOnlyReconnect' : 'retryUnlock:callingRetrieveSeed');
+      const vault = tier === 'device' ? deviceOnlyStorage : secureStorage;
+      const seed = await vault.retrieveSeed();
       await connectWallet(seed, false, undefined, 'secureStorage');
-      // connectWallet sets startupState='connected' on success.
-      // Legacy migration: pre-app-lock builds kept the seed
-      // biometric-bound. Move it to the device-only tier (this prompt
-      // was the last mandatory one; PIN/biometric gating is app-level
-      // now, see appLock.ts). Write-then-clear so a crash mid-move
-      // can only duplicate the seed, never lose it.
-      try {
-        await deviceOnlyStorage.storeSeed(seed);
-        await secureStorage.clearSeed();
-        logger.info(LogCategory.AUTH, 'Migrated biometric-bound seed to device-only tier');
-      } catch {
-        // Best-effort; the next successful unlock retries.
-      }
     } catch (e) {
       setIsLoading(false);
       if (e instanceof SecureStorageError) {
@@ -1210,14 +1209,10 @@ export function useBreezSdk(
             setStartupState('native-locked');
             break;
           case 'KEY_INVALIDATED':
-            // Voided by a new biometric enrollment. Wipe + re-onboard.
-            await secureStorage.clearSeed().catch(() => { /* best-effort */ });
-            setError('Your biometric enrollment changed. Please set up your wallet again.');
-            setStartupState('no-wallet');
-            break;
+          case 'NO_STORED_SEED':
           case 'BIOMETRIC_NOT_ENROLLED':
-            setError('Biometric authentication is not set up on this device.');
-            setStartupState('no-wallet');
+            setError(nativeUnlockMessage(e));
+            setStartupState('native-locked');
             break;
           case 'BIOMETRIC_UNAVAILABLE':
             // Common iOS cause: user denied NSFaceIDUsageDescription.
@@ -1228,9 +1223,6 @@ export function useBreezSdk(
               'Biometric authentication is unavailable. Please enable Face ID / Touch ID / fingerprint for GetYourSats in your device settings and try again.',
             );
             setStartupState('native-locked');
-            break;
-          case 'NO_STORED_SEED':
-            setStartupState('no-wallet');
             break;
           case 'NOT_SUPPORTED':
           case 'UNKNOWN':
@@ -1365,39 +1357,22 @@ export function useBreezSdk(
       // (A) Legacy plaintext-mnemonic migration (native only).
       await migrateLegacyMnemonicIfNeeded();
 
-      // (B0) Stale bound-tier residue. A live seed one tier down (or a
-      //     saved mnemonic) means the bound-tier entry is a 0.0.3
-      //     orphan or a half-finished migration duplicate, not the
-      //     active wallet. Clear it so it can't hijack startup with a
-      //     biometric prompt for the wrong seed, or wipe a working
-      //     wallet via the KEY_INVALIDATED path below.
-      let staleBoundTierCleared = false;
-      if (secureStorage.isSupported() && (await secureStorage.hasStoredSeed())) {
-        const hasLiveSeedBelow =
-          (await deviceOnlyStorage.hasStoredSeed())
-          || (!isPasskeyMode() && getSavedMnemonic() != null);
-        if (hasLiveSeedBelow) {
-          await secureStorage.clearSeed().catch(() => { /* best-effort */ });
-          staleBoundTierCleared = true;
-          logger.warn(LogCategory.AUTH, 'Cleared stale biometric-bound seed');
-        }
-      }
+      // Presence alone cannot prove two records refer to the same wallet.
+      // Keep the existing device/legacy precedence without deleting the
+      // biometric record or probing the selected device tier a second time.
+      const hasBoundSeed = secureStorage.isSupported() && await secureStorage.hasStoredSeed();
+      const hasDeviceSeed = deviceOnlyStorage.isSupported() && await deviceOnlyStorage.hasStoredSeed();
 
-      // (B) Legacy biometric-bound seed (pre-app-lock builds). One last
-      //     OS-prompted unlock, after which retryUnlock migrates the
-      //     seed to the device-only tier and this branch never runs
-      //     again. Order matters so the OS prompt lands over a
+      // (B) Legacy biometric-bound seed (pre-app-lock builds). Keep the
+      //     original record in its tier. Order matters so the OS prompt lands over a
       //     fully-painted UnlockingPage, not a black splash: flushSync
       //     commits the route change before hideSplash() awaits the
       //     WAAPI fade on the compositor, then retryUnlock fires.
       //     CSS-transition-based fades janked the main thread on
       //     Android WebView; WAAPI sidesteps that.
       let useLegacy = true;
-      if (
-        !staleBoundTierCleared
-        && secureStorage.isSupported()
-        && (await secureStorage.hasStoredSeed())
-      ) {
+      if (hasBoundSeed && !hasDeviceSeed && (isPasskeyMode() || getSavedMnemonic() == null)) {
+        retryVaultRef.current = 'biometric';
         logger.info(LogCategory.AUTH, 'unlock:start');
         flushSync(() => {
           setStartupState('native-unlocking');
@@ -1413,10 +1388,8 @@ export function useBreezSdk(
         // transitions startupState (success => 'connected',
         // cancel/lockout => 'native-locked').
         void retryUnlock();
-      } else if (
-        deviceOnlyStorage.isSupported()
-        && (await deviceOnlyStorage.hasStoredSeed())
-      ) {
+      } else if (hasDeviceSeed) {
+        retryVaultRef.current = 'device';
         // (C) Native default silent reconnect. Plain decrypt, no
         //     biometric prompt. `source: 'secureStorage'` skips the
         //     redundant re-write.
@@ -1432,17 +1405,10 @@ export function useBreezSdk(
             { error: formatError(e) },
           );
           setIsLoading(false);
-          // The seed is still in the vault unless the vault itself lost
-          // it, so anything else (connect threw, SDK init failed) must
-          // route to UnlockPage's retry. Falling through to 'no-wallet'
-          // showed the welcome screen after one transient failure and
-          // read as "the app forgot my account".
-          const vaultEmpty = e instanceof SecureStorageError
-            && (e.code === 'NO_STORED_SEED' || e.code === 'KEY_INVALIDATED');
-          if (!vaultEmpty) {
-            setError('Could not reconnect. Please try again.');
-            setStartupState('native-locked');
-          }
+          // A failed read after a positive presence check cannot establish
+          // that this is a fresh install. Keep recovery available on retry.
+          setError(nativeUnlockMessage(e));
+          setStartupState('native-locked');
         }
       }
 
