@@ -21,3 +21,19 @@ Before any live implementation, obtain written embedded distribution and market 
 Keep trading balances separate from wallet funds. Require explicit user confirmation of Lightning transfers, invoice verification and persistent reconciliation of ambiguous outcomes before retry. Test order idempotency, partial fills, stale quotes, liquidation and withdrawal failures. Require independent review of the live integration and jurisdictional clearance before release.
 
 Hypermid remains separate. Target 0.35% on purchases and sales and 0.25% on recurring buys. Do not stack both commissions.
+
+## Release decisions
+
+Use USDC on Solana for payouts. Enter the owner-supplied public address only in the partner portal. Verify the production build supports Breez Spark 0.27+ before activation. The local 0.1.0 package stamp alone cannot prove compatibility. Check the upstream revision or a tested release such as the upgrade proposed in PR #100.
+
+Verify sats to USDC, sats to USDT, both reverse directions and each direct stablecoin pair independently. For each, record route availability, provider, quoted service charge, settled amount and partner ledger credit. Unsupported pairs stay unavailable. Available routes without collection stay open with zero GYS charge. Never synthesize a direct swap from two separately charged transactions. Do not apply the conversion rate to ordinary Lightning transfers.
+
+## LN Markets partner review
+
+Prioritize LN Markets for a BTC/USD inverse pilot. Its Lightning account, isolated margin and sats accounting fit Sats Tap. Its terms transfer custody at deposit and require written permission for intermediary activity. A public trading API is insufficient approval. Keep real orders and fund movements disabled.
+
+Request written confirmation of embedded distribution, eligible markets including India, sandbox access, per-user delegated permissions, attribution for both sides of each trade, net fee share after discounts, ledger exports, settlement schedule and termination rights. Require independent withdrawal access if GYS is unavailable. Never pool customer balances or ask users for withdrawal API secrets.
+
+- https://docs.lnmarkets.com/en/perps/
+- https://docs.lnmarkets.com/en/api/
+- https://cdn.lnmarkets.com/documents/tos/2.1.html

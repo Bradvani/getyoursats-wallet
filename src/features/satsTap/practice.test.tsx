@@ -36,3 +36,20 @@ describe('virtual sats', () => {
     expect(screen.getByText('99 960 sats')).toBeInTheDocument();
   });
 });
+
+it('shows downside before entry and settles a sampled short loss only once', () => {
+  feed.fetchedAt = Date.now() - 1000;
+  feed.fiatRates[0].value = 100000;
+  const view = () => <SatsTap onClose={vi.fn()} />;
+  const {rerender} = render(view());
+  fireEvent.change(screen.getByLabelText('Leverage'), {target:{value:'100'}});
+  expect(screen.getAllByText('Full margin lost')).toHaveLength(2);
+  fireEvent.click(screen.getByText('Practice Short'));
+  expect(screen.queryByLabelText('Practice downside')).toBeNull();
+  feed.fiatRates[0].value = 101000;
+  rerender(view());
+  expect(screen.getByText(/Margin exhausted/)).toBeInTheDocument();
+  rerender(view());
+  expect(screen.getByText('90 000 sats')).toBeInTheDocument();
+  feed.fiatRates[0].value = 100000;
+});

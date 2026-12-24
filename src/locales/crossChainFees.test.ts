@@ -9,3 +9,8 @@ it('only discloses 25 bps for an explicitly confirmed setting', () => {
       expect(crossChainFeeCopy(language).included.includes('0.25%')).toBe(value === '25');
   }
 });
+
+it('distinguishes eligible routes from routes without a partner fee', () => {
+  vi.stubEnv('VITE_CONFIRMED_BREEZ_FEE_BPS', '25');
+  expect(crossChainFeeCopy('en').included).toContain('Other routes have no GetYourSats fee');
+});

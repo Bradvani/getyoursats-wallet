@@ -26,6 +26,8 @@ export default function SatsTap({onClose}: {onClose: () => void}) {
   const available = fresh(price, fetchedAt, clock);
   const draft = {entry:price, margin:/^[0-9]{1,6}$/.test(margin) ? Number(margin) : 0, leverage};
   const quote = available ? preview(position ?? {...draft, side:'Long'}, price) : null;
+  const stress = !position && quote ? (['Long','Short'] as const).map(side =>
+    preview({...draft, side}, price * (side === 'Long' ? 0.99 : 1.01))) : null;
   const ready = !!quote && draft.margin <= balance;
   const exhausted = !!position && quote?.exhausted;
   if (position && exhausted) {
@@ -66,7 +68,15 @@ export default function SatsTap({onClose}: {onClose: () => void}) {
     </>}
     <div>Entry exposure <b>{quote ? sats(quote.exposure) : '—'}</b></div>
     <div>Open + close fees <b>{quote ? sats(quote.fees) : '—'}</b></div>
-    <p>0.1% per side. No funding or slippage. You can lose the entire margin. This model checks only sampled prices and can miss moves between updates.</p>
+    {stress && <section aria-label="Practice downside">
+      <strong>1% against you</strong>
+      {stress.map((result, i) => <div key={i}>
+        {i === 0 ? 'Long · BTC falls' : 'Short · BTC rises'}
+        <b>{result ? (result.exhausted ? 'Full margin lost' : sats(result.net)) : 'Unavailable'}</b>
+      </div>)}
+      <p>Simulated net loss including both fees. This is a scenario, not a liquidation price.</p>
+    </section>}
+    <p>Illustrative fees of 0.1% per side. No funding or slippage. You can lose the entire margin. This model checks only sampled prices and can miss moves between updates.</p>
     {position ? <button type="button" disabled={!quote || exhausted} onClick={close}>Close practice position</button>
       : <footer>{(['Long','Short'] as const).map(side =>
         <button type="button" key={side} disabled={!ready} onClick={() => open(side)}>Practice {side}</button>)}</footer>}
