@@ -26,10 +26,22 @@ All remaining items below are design requirements. No live provider account, inv
 
 ## Commercial and distribution dependencies
 
-See [venue review and unsent proposal](sats-tap-providers.md) and [model and reporting](sats-tap-economics.md). No outreach authorised. Prefer educational practice cards and opt-in journals before any referral channel. Keep ChainReaction education distinct from a trading solicitation. No leverage rewards. Validate retention through opt-in aggregate measurement before paid acquisition.
+See [venue review and unsent proposal](sats-tap-providers.md) and [model and reporting](sats-tap-economics.md). Initial outreach authorised and delivered. Further negotiation pending. Prefer educational practice cards and opt-in journals before any referral channel. Keep ChainReaction education distinct from a trading solicitation. No leverage rewards. Validate retention through opt-in aggregate measurement before paid acquisition.
 
 ## Verification log
 
 - Standalone preview [review URL](https://getyoursats-wallet-iqqgnkvd2-bradvani-8798.vercel.app/sats-tap.html) uses the existing protected Vercel wallet project. HTML, compiled JS, CSS and BTC rate response returned 200 through Vercel. The preview uses a minimal dependency manifest and the existing server rate handler. It does not replace the primary build.
 - Local Vitest using the repository's happy-dom setup passed 35 practice tests. Node 24 ran three report tests and four offline SQLite settlement scenarios. Run node --test tests/sats-tap-*.test.mjs. The latter is an acceptance model with synthetic authenticated facts, not connected payment code. It covers amount/account/expiry binding, duplicate reservation, timeout across reopen, delayed withdrawal during suspension, failure and dispute.
 - Additional touch-emulated Chromium checks passed theme switch, zoom, fullscreen, cancellation, review invalidation, short position, outage freeze, recovery and PNG export. No trades, payments or counterparty messages were initiated.
+
+## LN Markets compatibility · 24 December 2026
+
+Outreach delivered to LN Markets support for routing to partnerships. No approval, pilot account or fee agreement yet. The provider document contains the earlier proposal draft. The sent introduction opened at 30% of eligible fees.
+
+Run `node scripts/sats-tap-signet.mjs` with Node 24. This one-shot local diagnostic uses the [v3 Signet API](https://docs.lnmarkets.com/en/api/). It checks the BTC/USD inverse contract, isolated margin availability, tick and quantity fields, [ticker](https://docs.lnmarkets.com/en/api/perp-data/perp.getTicker/) freshness, size buckets and [one-minute candles](https://docs.lnmarkets.com/en/api/perp-data/perp.getCandles/). It does not persist or redistribute prices. No scheduled collection, browser connection, execution, wallet import or mainnet fallback. Two local runs passed against the public sandbox. The observed 100× market ceiling is not a user entitlement.
+
+Run `node --test tests/sats-tap-signet.test.mjs` offline. Five tests cover public defaults, request signing with synthetic credentials, missing credentials, response integrity and error redaction.
+
+For an authorised test account only, inject LNM_SIGNET_KEY, LNM_SIGNET_SECRET and LNM_SIGNET_PASSPHRASE into the local process from a secret manager. Use Signet read access limited to Lightning deposit and withdrawal history. Never put keys in chat, browser variables, source files or the deployed wallet. Run `node scripts/sats-tap-signet.mjs --history-check`. It requests a single item per direction and verifies response envelopes only. No order, deposit, withdrawal or transfer permission is required. Real authenticated reads remain untested. Remove the credentials after testing.
+
+Keep [API and data permissions](https://cdn.lnmarkets.com/documents/tos/2.1.html) separate from reachability. Await written distribution rights, data licence and delegated account design before any user-facing venue integration. No feed or credentials are exposed to the practice preview. The next technical review should establish the Signet stream URL, per-user auth, unsupported territories, settlement evidence and partner attribution.

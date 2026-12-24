@@ -1,6 +1,6 @@
 # Sats Tap | Venue decision and partner brief
 
-**24 December 2026 · Research and proposed terms · No contact or trade made**
+**24 December 2026 · Research and proposed terms · Introduction delivered. No trade made**
 
 Prioritise LN Markets for a permissioned Signet pilot. Keep the wallet’s existing payment paths separate. The strongest alternative for an exchange integration is Bitfinex, subject to proving a complete BTC settlement path. Hyperliquid and Pacifica make attribution easier but introduce different assets and rails. A fee split of zero is the only defensible booked amount until a partner contract and a reconciled statement exist.
 
@@ -81,7 +81,7 @@ Before onboarding, funding and each exposure increase, revalidate the venue’s 
 5. **Market quality test.** After approval, sample both sides at matched times for USD 1, 10, 100, 1,000 and 10,000 notionals across weekdays, weekends, volatility and funding windows. Record unsupported sizes separately. Compare executable bid/ask spread, difference from mark, effective costs including fees and funding, rejection rate, stale time, median and 95th percentile latency. Signet confirms mechanics only. Require permissioned production read-only observations before making liquidity claims.
 6. **Commercial proof.** Request immutable attribution per fill including rebates, reversals, currency, settlement reference and partner statement IDs. Reconcile gross eligible fees against fills before multiplying by a contracted rate. Keep projections separate. Reject unexplained differences. Include a kill switch, independent review of tenant isolation, external incident history, financial condition, reserve segregation, insolvency rank, audit rights, withdrawal service levels and an orderly exit drill.
 
-## Draft partnership proposal | Not sent
+## Initial proposal draft | Revised introduction delivered on 24 December 2026
 
 **Subject — GetYourSats × LN Markets | Lightning-funded BTC/USD pilot**
 
