@@ -72,6 +72,22 @@ describe('durable direct payment authorization',()=>{
     expect(lookup).toHaveBeenCalledExactlyOnceWith({paymentId:intent.id});
     expect(hasPendingGysPaymentIntent()).toBe(false);
   });
+  it('keeps retries and removal blocked when a terminal lookup cannot clear storage',async()=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const found=vi.fn(async()=>({payment:{id:intent.id,status:'completed'} as Payment}));
+    const remove=vi.spyOn(localStorage,'removeItem').mockImplementation(()=>{throw new Error('Storage unavailable');});
+    try{
+      await expect(checkGysPaymentIntent(identity,found)).rejects.toThrow('Storage unavailable');
+      await expect(reserveGysPaymentIntent(identity,{...intent,id:'retry'},found)).rejects.toThrow('Storage unavailable');
+      expect(hasPendingGysPaymentIntent()).toBe(true);
+    }finally{
+      remove.mockRestore();
+    }
+    await expect(checkGysPaymentIntent(identity,found)).rejects.toThrow('Check payment history');
+    expect(found).toHaveBeenLastCalledWith({paymentId:intent.id});
+    expect(hasPendingGysPaymentIntent()).toBe(false);
+    await expect(checkGysPaymentIntent(identity,missing)).resolves.toBeUndefined();
+  });
   it('reserves only one of two concurrent confirmations',async()=>{
     const results=await Promise.allSettled([
       reserveGysPaymentIntent(identity,intent,missing),
