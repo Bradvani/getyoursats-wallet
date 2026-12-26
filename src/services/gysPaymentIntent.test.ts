@@ -1,6 +1,6 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import type {Payment} from '@breeztech/breez-sdk-spark';
-import {checkGysPaymentIntent,reserveGysPaymentIntent,finishGysPaymentIntent} from './gysPaymentIntent';
+import {hasPendingGysPaymentIntent,checkGysPaymentIntent,reserveGysPaymentIntent,finishGysPaymentIntent} from './gysPaymentIntent';
 import {paymentRecipient} from './paymentCounterparty';
 
 const identity='0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
@@ -42,12 +42,71 @@ describe('durable direct payment authorization',()=>{
     await expect(checkGysPaymentIntent(identity,found)).resolves.toBeUndefined();
     expect(found).toHaveBeenCalledOnce();
   });
+  it('keeps a matching pending SDK lookup blocked until a terminal receipt arrives',async()=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const pending=vi.fn(async()=>({payment:{id:intent.id,status:'pending'} as Payment}));
+    await expect(checkGysPaymentIntent(identity,pending)).rejects.toThrow('Check payment history');
+    expect(pending).toHaveBeenCalledWith({paymentId:intent.id});
+    expect(hasPendingGysPaymentIntent()).toBe(true);
+    await expect(reserveGysPaymentIntent(identity,{...intent,id:'retry'},missing)).rejects.toThrow('Check payment history');
+
+    await finishGysPaymentIntent(identity,intent.id,{id:intent.id,status:'completed'} as Payment);
+    expect(hasPendingGysPaymentIntent()).toBe(false);
+    await expect(checkGysPaymentIntent(identity,missing)).resolves.toBeUndefined();
+  });
+  it('keeps the reservation when browser locks disappear before reconciliation',async()=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const locks=navigator.locks;
+    const lookup=vi.fn(async()=>({payment:{id:intent.id,status:'completed'} as Payment}));
+    Object.defineProperty(navigator,'locks',{configurable:true,value:undefined});
+    try{
+      await expect(checkGysPaymentIntent(identity,lookup)).rejects.toThrow('Check payment history');
+      await expect(reserveGysPaymentIntent(identity,{...intent,id:'retry'},lookup)).rejects.toThrow('Check payment history');
+      expect(lookup).not.toHaveBeenCalled();
+      expect(hasPendingGysPaymentIntent()).toBe(true);
+    }finally{
+      Object.defineProperty(navigator,'locks',{configurable:true,value:locks});
+    }
+
+    await expect(checkGysPaymentIntent(identity,lookup)).rejects.toThrow('Check payment history');
+    expect(lookup).toHaveBeenCalledExactlyOnceWith({paymentId:intent.id});
+    expect(hasPendingGysPaymentIntent()).toBe(false);
+  });
+  it('keeps retries and removal blocked when a terminal lookup cannot clear storage',async()=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const found=vi.fn(async()=>({payment:{id:intent.id,status:'completed'} as Payment}));
+    const remove=vi.spyOn(localStorage,'removeItem').mockImplementation(()=>{throw new Error('Storage unavailable');});
+    try{
+      await expect(checkGysPaymentIntent(identity,found)).rejects.toThrow('Storage unavailable');
+      await expect(reserveGysPaymentIntent(identity,{...intent,id:'retry'},found)).rejects.toThrow('Storage unavailable');
+      expect(hasPendingGysPaymentIntent()).toBe(true);
+    }finally{
+      remove.mockRestore();
+    }
+    await expect(checkGysPaymentIntent(identity,found)).rejects.toThrow('Check payment history');
+    expect(found).toHaveBeenLastCalledWith({paymentId:intent.id});
+    expect(hasPendingGysPaymentIntent()).toBe(false);
+    await expect(checkGysPaymentIntent(identity,missing)).resolves.toBeUndefined();
+  });
   it('reserves only one of two concurrent confirmations',async()=>{
     const results=await Promise.allSettled([
       reserveGysPaymentIntent(identity,intent,missing),
       reserveGysPaymentIntent(identity,{...intent,id:'second'},missing),
     ]);
     expect(results.map(value=>value.status)).toEqual(['fulfilled','rejected']);
+  });
+  it('rejects a silently dropped reservation before recording a recipient',async()=>{
+    const write=vi.spyOn(localStorage,'setItem').mockImplementationOnce(()=>{});
+    try{
+      await expect(reserveGysPaymentIntent(identity,intent,missing)).rejects.toThrow('Check payment history');
+      expect(hasPendingGysPaymentIntent()).toBe(false);
+      const receipt={id:intent.id,status:'completed',paymentType:'send',method:'spark',details:{type:'spark'},amount:100n} as Payment;
+      expect(paymentRecipient(receipt,identity)).toBeUndefined();
+    }finally{
+      write.mockRestore();
+    }
+    await reserveGysPaymentIntent(identity,intent,missing);
+    expect(hasPendingGysPaymentIntent()).toBe(true);
   });
   it('does not treat corrupt or unwritable state as permission to send',async()=>{
     localStorage.setItem('gys:payment-intent:v1:'+identity,'broken');
@@ -56,5 +115,38 @@ describe('durable direct payment authorization',()=>{
     const write=vi.spyOn(localStorage,'setItem').mockImplementation(()=>{throw new Error('Quota exceeded');});
     await expect(reserveGysPaymentIntent(identity,intent,missing)).rejects.toThrow();
     write.mockRestore();
+  });
+  it.each(['completed','failed'] as const)('keeps a newer reservation when a late %s receipt arrives',async status=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const oldReceipt={id:intent.id,status} as Payment;
+    const lookup=vi.fn(async()=>({payment:oldReceipt}));
+    await expect(checkGysPaymentIntent(identity,lookup)).rejects.toThrow('Check payment history');
+
+    const next={...intent,id:'next',recipient:'bob@getyoursats.com'};
+    await reserveGysPaymentIntent(identity,next,missing);
+    await finishGysPaymentIntent(identity,intent.id,oldReceipt);
+
+    // A delayed callback and a stale lookup must both leave the newer send blocked.
+    await expect(checkGysPaymentIntent(identity,lookup)).rejects.toThrow('Check payment history');
+    expect(lookup).toHaveBeenLastCalledWith({paymentId:next.id});
+    await expect(reserveGysPaymentIntent(identity,{...intent,id:'third'},missing)).rejects.toThrow('Check payment history');
+    await finishGysPaymentIntent(identity,next.id,{id:next.id,status:'completed'} as Payment);
+    await expect(checkGysPaymentIntent(identity,missing)).resolves.toBeUndefined();
+  });
+  it('keeps removal blocked when a late receipt settles only one of two profiles',async()=>{
+    const otherIdentity='03'+identity.slice(2);
+    const otherIntent={...intent,id:'other-profile',recipient:'bob@getyoursats.com'};
+    await reserveGysPaymentIntent(identity,intent,missing);
+    await reserveGysPaymentIntent(otherIdentity,otherIntent,missing);
+
+    const receipt={id:intent.id,status:'completed'} as Payment;
+    await finishGysPaymentIntent(identity,intent.id,receipt);
+    await finishGysPaymentIntent(identity,intent.id,receipt);
+    await expect(checkGysPaymentIntent(identity,missing)).resolves.toBeUndefined();
+    expect(hasPendingGysPaymentIntent()).toBe(true);
+    await expect(checkGysPaymentIntent(otherIdentity,missing)).rejects.toThrow('Check payment history');
+
+    await finishGysPaymentIntent(otherIdentity,otherIntent.id,{id:otherIntent.id,status:'failed'} as Payment);
+    expect(hasPendingGysPaymentIntent()).toBe(false);
   });
 });
