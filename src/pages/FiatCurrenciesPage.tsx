@@ -8,9 +8,9 @@ import {currencyCatalog} from '../utils/currencyCatalog';
 import {formatFiat} from '../utils/formatFiat';
 import {currencyCopy} from '../locales/currencies';
 
-// Fold Latin accents for keyboard input without stripping vowel marks from other scripts.
+// Fold keyboard width variants and Latin accents for keyboard input without stripping vowel marks from other scripts.
 function searchKey(value: string, language: string) {
-  return value.toLocaleLowerCase(language).normalize('NFD')
+  return value.normalize('NFKD').toLocaleLowerCase(language)
     .replace(/([a-z])[\u0300-\u036f]+/g, '$1')
     .replace(/đ/g, 'd');
 }

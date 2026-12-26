@@ -28,6 +28,8 @@ describe('currency search', () => {
     ['es', 'do\u0301lar', 'USD'],
     ['vi', 'dong', 'VND'],
     ['hi', 'रुपया', 'INR'],
+    ['ja', 'ＵＳＤ', 'USD'],
+    ['ja', 'ｉｎｒ', 'INR'],
     ['en', 'inr', 'INR'],
     ['en', '₹', 'INR'],
   ])('finds %s / %s without saving a preference', (language, query, code) => {
