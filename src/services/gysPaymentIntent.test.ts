@@ -95,6 +95,19 @@ describe('durable direct payment authorization',()=>{
     ]);
     expect(results.map(value=>value.status)).toEqual(['fulfilled','rejected']);
   });
+  it('rejects a silently dropped reservation before recording a recipient',async()=>{
+    const write=vi.spyOn(localStorage,'setItem').mockImplementationOnce(()=>{});
+    try{
+      await expect(reserveGysPaymentIntent(identity,intent,missing)).rejects.toThrow('Check payment history');
+      expect(hasPendingGysPaymentIntent()).toBe(false);
+      const receipt={id:intent.id,status:'completed',paymentType:'send',method:'spark',details:{type:'spark'},amount:100n} as Payment;
+      expect(paymentRecipient(receipt,identity)).toBeUndefined();
+    }finally{
+      write.mockRestore();
+    }
+    await reserveGysPaymentIntent(identity,intent,missing);
+    expect(hasPendingGysPaymentIntent()).toBe(true);
+  });
   it('does not treat corrupt or unwritable state as permission to send',async()=>{
     localStorage.setItem('gys:payment-intent:v1:'+identity,'broken');
     await expect(reserveGysPaymentIntent(identity,intent,missing)).rejects.toThrow();
