@@ -918,6 +918,8 @@ export function useBreezSdk(
     what: string,
     rpId?: string,
   ): Promise<void> => {
+    // Check before revoking the active session and again across async handoffs.
+    checkBrowserRecovery();
     const connectionEpoch = ++nativeWalletEpochRef.current;
     if (sdk) cancelSendAuthorization(sdk);
     nativeSessionSdkRef.current = null;
@@ -929,6 +931,7 @@ export function useBreezSdk(
     let wallet;
     try {
       wallet = await derive();
+      checkBrowserRecovery();
     } catch (e) {
       if (nativeWalletEpochRef.current === connectionEpoch) nativeSessionSdkRef.current = sdk;
       setIsLoading(false);
@@ -967,12 +970,14 @@ export function useBreezSdk(
       }
     }
 
-    // Persist the target RP before connect so a resume/relaunch derives under it.
-    if (rpId) setPasskeyRpId(rpId);
+    // Keep native resume behavior. On web, setPasskeyMode commits the RP only
+    // after the guarded client passes the final recovery check.
+    if (rpId && Capacitor.isNativePlatform()) setPasskeyRpId(rpId);
 
     let connectedSdk: BreezSdk | undefined;
     try {
       await sdkReady();
+      checkBrowserRecovery();
       const cfg = buildConnectConfig();
       setConfig(cfg);
 
@@ -981,6 +986,7 @@ export function useBreezSdk(
         seed: wallet.seed,
         storageDir: 'spark-wallet-example',
       });
+      checkBrowserRecovery();
       const sendRpId = rpId ?? getPasskeyRpId() ?? defaultRpId;
       connectedSdk = await withPasskeySendAuthorization(connectedSdk, {
         seed: wallet.seed, label: wallet.label, rpId: sendRpId,
@@ -988,6 +994,7 @@ export function useBreezSdk(
         isActive: () => nativeSessionSdkRef.current === connectedSdk,
       });
       if (nativeWalletEpochRef.current !== connectionEpoch) throw new Error('Wallet session changed during switch');
+      checkBrowserRecovery();
       nativeSessionSdkRef.current = connectedSdk;
       setSdk(connectedSdk);
       setPasskeyMode(wallet.label, rpId);
