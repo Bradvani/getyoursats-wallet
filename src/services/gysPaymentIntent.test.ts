@@ -149,4 +149,13 @@ describe('durable direct payment authorization',()=>{
     await finishGysPaymentIntent(otherIdentity,otherIntent.id,{id:otherIntent.id,status:'failed'} as Payment);
     expect(hasPendingGysPaymentIntent()).toBe(false);
   });
+  it('blocks a second reservation when the same profile returns with different hex casing',async()=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const restored=identity.toUpperCase();
+    const lookup=vi.fn(async()=>{throw new Error('Not found');});
+    await expect(reserveGysPaymentIntent(restored,{...intent,id:'retry'},lookup)).rejects.toThrow('Check payment history');
+    expect(lookup).toHaveBeenCalledWith({paymentId:intent.id});
+    await finishGysPaymentIntent(restored,intent.id,{id:intent.id,status:'completed'} as Payment);
+    expect(hasPendingGysPaymentIntent()).toBe(false);
+  });
 });
