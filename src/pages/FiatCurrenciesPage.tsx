@@ -12,6 +12,8 @@ import {currencyCopy} from '../locales/currencies';
 function searchKey(value: string, language: string) {
   return value.normalize('NFKD').toLocaleLowerCase(language)
     .replace(/([a-z])[\u0300-\u036f]+/g, '$1')
+    // Match plain alef against أ and إ after decomposition, preserving other marks.
+    .replace(/ا[\u0654\u0655]/g, 'ا')
     .replace(/đ/g, 'd');
 }
 
