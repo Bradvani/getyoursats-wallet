@@ -26,6 +26,8 @@ export function normalizeDecimalInput(raw: string): string {
   }
   if ((value.match(/,/g)?.length ?? 0) > 1 && groupedInteger(value)) return value.replace(/,/g, '');
   const spaced = value.match(/^(\d{1,3}(?:[ \u00a0\u202f]\d{3})+)([.,]\d+)?$/);
+  // A final comma and three digits could be another thousands group.
+  if (spaced?.[2]?.match(/^,\d{3}$/)) return raw;
   if (spaced) return spaced[1].replace(/[ \u00a0\u202f]/g, '') + (spaced[2]?.replace(',', '.') ?? '');
   return raw;
 }

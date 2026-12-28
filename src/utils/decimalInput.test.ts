@@ -17,6 +17,15 @@ describe('amount entry preserves monetary intent', () => {
     expect(validAmountInput(normalized, 2)).toBe(false);
     expect(parseAmountToSats(normalized, true, 100000)).toBeNull();
   });
+  it.each([['1 234,567', '1234.567'], ['1\u00a0234,567', '1234.567'], ['1\u202f234\u202f567,890', '1234567.890']])(
+    'requires a decimal point for ambiguous space-grouped input %s', (raw, expected) => {
+      const normalized = normalizeDecimalInput(raw);
+      expect(normalized).toBe(raw);
+      expect(validAmountInput(normalized, 3)).toBe(false);
+      expect(parseAmountToSats(normalized, true, 100000)).toBeNull();
+      expect(normalizeDecimalInput(raw.replace(',', '.'))).toBe(expected);
+    },
+  );
   it('does not turn fractional sats into a larger whole amount', () => {
     expect(normalizeIntegerInput('1.5')).toBe('1.5');
     expect(parseAmountToSats(normalizeIntegerInput('1.5'), false, 0)).toBeNull();
