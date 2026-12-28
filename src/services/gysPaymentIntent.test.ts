@@ -42,6 +42,21 @@ describe('durable direct payment authorization',()=>{
     await expect(checkGysPaymentIntent(identity,found)).resolves.toBeUndefined();
     expect(found).toHaveBeenCalledOnce();
   });
+  it.each(['completed','failed'] as const)('requires a fresh confirmation when reserve discovers a %s payment',async status=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const next={...intent,id:'retry',recipient:'bob@getyoursats.com'};
+    const found=vi.fn(async()=>({payment:{id:intent.id,status} as Payment}));
+
+    await expect(reserveGysPaymentIntent(identity,next,found)).rejects.toThrow('Check payment history');
+    expect(found).toHaveBeenCalledExactlyOnceWith({paymentId:intent.id});
+    expect(hasPendingGysPaymentIntent()).toBe(false);
+
+    await reserveGysPaymentIntent(identity,next,missing);
+    await finishGysPaymentIntent(identity,intent.id,{id:intent.id,status} as Payment);
+    expect(hasPendingGysPaymentIntent()).toBe(true);
+    await finishGysPaymentIntent(identity,next.id,{id:next.id,status:'completed'} as Payment);
+    expect(hasPendingGysPaymentIntent()).toBe(false);
+  });
   it('keeps a matching pending SDK lookup blocked until a terminal receipt arrives',async()=>{
     await reserveGysPaymentIntent(identity,intent,missing);
     const pending=vi.fn(async()=>({payment:{id:intent.id,status:'pending'} as Payment}));
