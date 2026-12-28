@@ -130,6 +130,26 @@ test('signed callbacks accept nanosecond timestamps only after durable ingestion
   assert.equal(failed.statusCode, 503); assert.equal(failed.stored, 0);
 });
 
+test('missing or malformed signed merchant references remain rejected with value-free diagnostics', async () => {
+  for (const [reference, format] of [
+    ['', 'empty'], [' \t', 'whitespace_only'], ['x'.repeat(129), 'too_long'],
+    ['private-buyer@example.invalid', 'invalid_characters'], ['../other', 'invalid_characters'],
+  ]) {
+    const input = event(); input.payload.externalOrderUid = reference;
+    const result = await call(request(Buffer.from(JSON.stringify(input))));
+    assert.equal(result.statusCode, 400);
+    assert.equal(result.stored, 0);
+    assert.deepEqual(result.logs[0].validationIssues, [{field: 'externalOrderUid', type: 'string', format}]);
+    assert.equal(result.logs[0].signatureVerified, true);
+    if (reference.trim()) assert.equal(JSON.stringify(result.logs).includes(reference), false);
+    assert.throws(() => normalizeRampnowEvent(input), /RAMPNOW_EVENT_INVALID/);
+  }
+  const valid = event(); valid.payload.externalOrderUid = 'gys-inr-btc-card-20261228-01';
+  const result = await call(request(Buffer.from(JSON.stringify(valid))));
+  assert.equal(result.statusCode, 200); assert.equal(result.stored, 1);
+  assert.equal(result.logs[0].validationIssues, undefined);
+});
+
 test('webhook logging failure cannot alter signature rejection or a durable acknowledgement', async () => {
   const logResult = () => { throw new Error('unavailable logger'); };
   const accepted = await call(request(), {logResult});

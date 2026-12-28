@@ -50,6 +50,14 @@ export function rampnowEventValidationIssues(event) {
   const p = event.payload;
   check(identifier(p.orderUid), 'orderUid', p.orderUid);
   check(identifier(p.externalOrderUid), 'externalOrderUid', p.externalOrderUid);
+  if (typeof p.externalOrderUid === 'string' && !identifier(p.externalOrderUid)) {
+    // Widget/dashboard callbacks may have no merchant reference. Distinguish
+    // that case from a malformed Intent reference without exposing values or
+    // admitting an event that cannot be correlated to an authenticated intent.
+    issues.at(-1).format = p.externalOrderUid.length === 0 ? 'empty'
+      : p.externalOrderUid.length > 128 ? 'too_long'
+        : p.externalOrderUid.trim().length === 0 ? 'whitespace_only' : 'invalid_characters';
+  }
   check(['buy', 'sell'].includes(p.orderType), 'orderType', p.orderType);
   check(typeof p.orderStatus === 'string' && /^[a-z_]{1,64}$/.test(p.orderStatus), 'orderStatus', p.orderStatus);
   const validTime = rampnowTimestamp(p.updateTime) !== null;
