@@ -144,7 +144,7 @@ test('missing or malformed signed merchant references remain rejected with value
     if (reference.trim()) assert.equal(JSON.stringify(result.logs).includes(reference), false);
     assert.throws(() => normalizeRampnowEvent(input), /RAMPNOW_EVENT_INVALID/);
   }
-  const valid = event(); valid.payload.externalOrderUid = 'gys-inr-btc-card-20261228-01';
+  const valid = event(); valid.payload.externalOrderUid = 'gys-sandbox-card-test-01';
   const result = await call(request(Buffer.from(JSON.stringify(valid))));
   assert.equal(result.statusCode, 200); assert.equal(result.stored, 1);
   assert.equal(result.logs[0].validationIssues, undefined);
