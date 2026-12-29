@@ -584,6 +584,10 @@ class NativeDeviceOnlyStorage implements SecureStorage {
       seed: serializeSeedForStorage(seed),
       createdAt: new Date().toISOString(),
     };
+    // Never replace a saved wallet with a record our own reader would reject.
+    if (!isPersistedSeedBlob(blob)) {
+      throw new SecureStorageError('UNKNOWN', 'Cannot store an invalid seed record.');
+    }
     try {
       await getNativeVault().storeSeedDeviceOnly({ seed: JSON.stringify(blob) });
       await recordStorageInitialization();
