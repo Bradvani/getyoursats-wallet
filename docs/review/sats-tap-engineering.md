@@ -45,3 +45,11 @@ Run `node --test tests/sats-tap-signet.test.mjs` offline. Five tests cover publi
 For an authorised test account only, inject LNM_SIGNET_KEY, LNM_SIGNET_SECRET and LNM_SIGNET_PASSPHRASE into the local process from a secret manager. Use Signet read access limited to Lightning deposit and withdrawal history. Never put keys in chat, browser variables, source files or the deployed wallet. Run `node scripts/sats-tap-signet.mjs --history-check`. It requests a single item per direction and verifies response envelopes only. No order, deposit, withdrawal or transfer permission is required. Real authenticated reads remain untested. Remove the credentials after testing.
 
 Keep [API and data permissions](https://cdn.lnmarkets.com/documents/tos/2.1.html) separate from reachability. Await written distribution rights, data licence and delegated account design before any user-facing venue integration. No feed or credentials are exposed to the practice preview. The next technical review should establish the Signet stream URL, per-user auth, unsupported territories, settlement evidence and partner attribution.
+
+## 29 December 2026 | Pilot follow-up and order recovery
+
+The follow-up reached LN Markets support. Requested a technical owner and confirmation of delegated Signet trading without withdrawal authority or shared API secrets. No commercial approval yet.
+
+Run `node --test tests/sats-tap-*.test.mjs`. The offline reducer in scripts/sats-tap-orders.mjs matches a previously recorded intent against authenticated, normalised fills and a current venue snapshot. Quantities are integral contract steps. An uncertain outcome returns a lookup path for the original [v3 client ID](https://docs.lnmarkets.com/en/api/). A cancellation may release only the unfilled reservation after totals reconcile. Never treat a conflict as a fill. Reject inconsistent evidence and suspend further action pending investigation.
+
+This model does not submit requests or release funds. Before integration, verify actual venue fill semantics, account binding, snapshot ordering and durable event ingestion. Synthetic partial fills test a general failure mode and do not establish that the venue supports partial fills.
