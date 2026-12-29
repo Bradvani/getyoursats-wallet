@@ -90,6 +90,46 @@ describe('secure storage install marker', () => {
     await Preferences.clear();
   });
 
+  it.each([
+    ['invalid JSON', '{'],
+    ['unsupported version', JSON.stringify({ version: 2, createdAt: 'fixture', seed: SEED })],
+    ...[
+      { ...SEED, passphrase: false },
+      { ...SEED, mnemonic: '   ' },
+      ...[[], [-1], [256], [1.5], ['1'], [null]].map(bytes => ({ type: 'entropy', bytes })),
+    ].map(seed => ['invalid seed', JSON.stringify({ version: 1, createdAt: 'fixture', seed })]),
+  ])('preserves both records without reporting key invalidation for %s %#', async (_, raw) => {
+    vault.bound = raw;
+    vault.deviceOnly = raw;
+    const { secureStorage, deviceOnlyStorage } = await coldStart();
+    for (const storage of [secureStorage, deviceOnlyStorage]) {
+      await expect(storage.retrieveSeed()).rejects.toMatchObject({ code: 'UNKNOWN' });
+    }
+    expect(vault).toEqual({ bound: raw, deviceOnly: raw });
+  });
+
+  it.each([
+    { ...SEED, mnemonic: '   ' },
+    Object.assign([] as number[], { type: 'entropy' as const }),
+    Object.assign([0, 256], { type: 'entropy' as const }),
+    Object.assign([1.5], { type: 'entropy' as const }),
+  ])('rejects unreadable replacement %# without changing the saved wallet', async (replacement) => {
+    const { deviceOnlyStorage } = await coldStart();
+    await deviceOnlyStorage.storeSeed(SEED);
+    const original = vault.deviceOnly;
+    await expect(deviceOnlyStorage.storeSeed(replacement)).rejects.toMatchObject({ code: 'UNKNOWN' });
+    expect(vault.deviceOnly).toBe(original);
+    await expect(deviceOnlyStorage.retrieveSeed()).resolves.toMatchObject(SEED);
+  });
+
+  it('round-trips entropy with boundary byte values', async () => {
+    const { deviceOnlyStorage } = await coldStart();
+    const entropy = Object.assign(Array(32).fill(255) as number[], { type: 'entropy' as const });
+    entropy[0] = 0;
+    await deviceOnlyStorage.storeSeed(entropy);
+    expect(await deviceOnlyStorage.retrieveSeed()).toEqual(entropy);
+  });
+
   it('writes the marker when a seed is stored', async () => {
     const { deviceOnlyStorage } = await coldStart();
     await deviceOnlyStorage.storeSeed(SEED);
