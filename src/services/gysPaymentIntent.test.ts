@@ -173,4 +173,14 @@ describe('durable direct payment authorization',()=>{
     await finishGysPaymentIntent(restored,intent.id,{id:intent.id,status:'completed'} as Payment);
     expect(hasPendingGysPaymentIntent()).toBe(false);
   });
+  it('preserves an empty pending record and blocks both fallback and a new reservation',async()=>{
+    const key='gys:payment-intent:v1:'+identity;
+    localStorage.setItem(key,'');
+    const lookup=vi.fn(async()=>{throw new Error('No usable ID');});
+    await expect(checkGysPaymentIntent(identity,lookup)).rejects.toThrow('Check payment history');
+    await expect(reserveGysPaymentIntent(identity,intent,lookup)).rejects.toThrow('Check payment history');
+    expect(lookup).not.toHaveBeenCalled();
+    expect(localStorage.getItem(key)).toBe('');
+    expect(hasPendingGysPaymentIntent()).toBe(true);
+  });
 });

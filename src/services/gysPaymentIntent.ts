@@ -25,7 +25,7 @@ function keyFor(identity:string):string{
 
 async function readPending(key:string,getPayment:GetPayment):Promise<void>{
   const raw=localStorage.getItem(key);
-  if(!raw)return;
+  if(raw===null)return;
   let intent:Intent;
   try{intent=JSON.parse(raw);if(typeof intent.id!=='string')throw new Error();}
   catch{throw new Error(CHECK_PREVIOUS_PAYMENT);}
@@ -45,7 +45,7 @@ async function locked<T>(identity:string,task:(key:string)=>Promise<T>):Promise<
 export async function checkGysPaymentIntent(identity:string,getPayment:GetPayment):Promise<void>{
   // Read on every native-address attempt, including a Lightning fallback after reload.
   const key=keyFor(identity);
-  if(!localStorage.getItem(key))return;
+  if(localStorage.getItem(key)===null)return;
   await locked(identity,current=>readPending(current,getPayment));
 }
 
