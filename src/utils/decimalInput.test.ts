@@ -45,6 +45,20 @@ describe('amount entry preserves monetary intent', () => {
       expect(parseAmountToSats(normalizeIntegerInput(raw), false, 0)).toBe(1234567n);
     },
   );
+  it.each(['12 34 567.89', '12\u00a034\u00a0567,89', '12\u202f34\u202f567.89'])(
+    'accepts Indian space grouping with a clear decimal separator: %s', raw => {
+      const normalized = normalizeDecimalInput(raw);
+      expect(normalized).toBe('1234567.89');
+      expect(parseAmountToSats(normalized, true, 100000)).toBe(1234567890n);
+    },
+  );
+  it.each(['12 34 567,890', '123 45 678.90', '1 23 45.67', '1  23 456.78', '1,23 456.78'])(
+    'keeps ambiguous or malformed Indian grouping nonpayable: %s', raw => {
+      const normalized = normalizeDecimalInput(raw);
+      expect(normalized).toBe(raw);
+      expect(parseAmountToSats(normalized, true, 100000)).toBeNull();
+    },
+  );
   it('enforces the selected currency precision', () => {
     expect(validAmountInput('1.23', 0)).toBe(false);
     expect(validAmountInput('1.234', 2)).toBe(false);
