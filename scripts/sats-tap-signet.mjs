@@ -129,12 +129,40 @@ export function reconcileLightning(intent, context, rows) {
   return { state, retryAllowed: false, creditAllowed: false };
 }
 
-export async function checkSignet({
-  history = false,
-  env = process.env,
-  request = fetch,
-  clock = Date.now,
-} = {}) {
+// Indicative inverse-contract sizing only. No venue order or fee estimate.
+// Evaluate each size bucket independently because the price affects sizing.
+function previewOrder(markets, ticker, ceiling, { side, sats, leverage }) {
+  const market = markets.find(matches);
+  const step = market.quantityStep;
+  const limit = market.limits?.maxOrderQuantity;
+  const integer = (x) => Number.isSafeInteger(x) && x > 0;
+  requireShape(['long', 'short'].includes(side) && integer(sats) && integer(leverage) &&
+    leverage <= ceiling && integer(step) && integer(limit), 'Invalid preview inputs or limits');
+  const tick = Math.round(market.tickSize * 100);
+  requireShape(integer(tick) && tick / 100 === market.tickSize, 'Unsupported price precision');
+  const candidates = [];
+  for (const bucket of ticker.prices) {
+    const price = side === 'long' ? bucket.askPrice : bucket.bidPrice;
+    const cents = Math.round(price * 100);
+    requireShape(integer(cents) && cents / 100 === price && cents % tick === 0 &&
+      Number.isSafeInteger(bucket.minSize) && integer(bucket.maxSize), 'Invalid bucket precision');
+    const scale = BigInt(cents) * BigInt(leverage);
+    const quantity = BigInt(sats) * scale / 10000000000n / BigInt(step) * BigInt(step);
+    // Do not infer inclusivity at an exact bucket edge.
+    requireShape(quantity !== BigInt(bucket.maxSize) &&
+      (!bucket.minSize || quantity !== BigInt(bucket.minSize)), 'Ambiguous bucket boundary');
+    if (quantity <= BigInt(bucket.minSize) || quantity >= BigInt(bucket.maxSize)) continue;
+    requireShape(quantity <= BigInt(limit), 'Order exceeds market limit');
+    const margin = Number((quantity * 10000000000n + scale - 1n) / scale);
+    candidates.push({ side, leverage, budgetSats: sats, quantityUsd: Number(quantity),
+      estimatedMarginSats: margin, remainingBeforeFeesSats: sats - margin,
+      quoteTime: ticker.time, feesIncluded: false, indicative: true });
+  }
+  requireShape(candidates.length === 1, 'No unique supported order size');
+  return candidates[0];
+}
+
+function signetReader(history, env, request, clock) {
   const credentials = history ? [env.LNM_SIGNET_KEY, env.LNM_SIGNET_SECRET, env.LNM_SIGNET_PASSPHRASE] : [];
   if (history)
     requireShape(
@@ -183,12 +211,49 @@ export async function checkSignet({
       throw Error('Invalid Signet response at ' + url.pathname);
     }
   }
+  return get;
+}
+
+// Caller supplies a trusted binding between the Signet API key and the account.
+// This routine cannot establish ownership or authorise settlement.
+export async function readSignetTransfer(intent, { binding, env = process.env, request = fetch, clock = Date.now } = {}) {
+  const expected = { ...intent };
+  const account = binding?.account;
+  const direction = expected.direction;
+  const get = signetReader(true, env, request, clock);
+  requireShape(binding?.key === env.LNM_SIGNET_KEY && account === expected.account,
+    'Signet account binding mismatch');
+  reconcileLightning(expected, { account, direction }, []);
+  const pages = [];
+  let cursor = null;
+  const to = new Date(clock()).toISOString();
+  for (let i = 0; i < 20; i++) {
+    const query = new URLSearchParams({ limit: '100', to });
+    if (cursor !== null) query.set('cursor', cursor);
+    const page = await get('/account/' + direction + '/lightning?' + query, true);
+    requireShape(Array.isArray(page?.data) && page.data.length <= 100, 'Invalid Signet transfer page');
+    pages.push({ account, direction, cursor, data: page.data, nextCursor: page.nextCursor });
+    const result = reconcileLightningPages(expected, pages);
+    if (page.nextCursor === null || i === 19) return { ...result, complete: page.nextCursor === null };
+    cursor = page.nextCursor;
+  }
+}
+
+export async function checkSignet({
+  history = false,
+  preview = null,
+  env = process.env,
+  request = fetch,
+  clock = Date.now,
+} = {}) {
+  const get = signetReader(history, env, request, clock);
   const [markets, ticker, bars] = await Promise.all([
     get('/markets'),
     get('/perp/ticker?' + pair),
     get('/perp/candles?' + pair + '&range=1m&limit=6'),
   ]);
   const result = validate(markets, ticker, bars, clock());
+  if (preview !== null) result.preview = previewOrder(markets, ticker, result.leverageCeiling, preview);
   if (history) {
     for (const direction of ['deposits', 'withdrawals']) {
       const page = await get('/account/' + direction + '/lightning?limit=1', true);
@@ -204,11 +269,12 @@ export async function checkSignet({
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const args = process.argv.slice(2);
-    requireShape(
-      !args.length || (args.length === 1 && args[0] === '--history-check'),
-      'Expected no arguments or --history-check',
-    );
-    console.log(JSON.stringify(await checkSignet({ history: args.length === 1 })));
+    const history = args.length === 1 && args[0] === '--history-check';
+    const sizing = args.length === 4 && args[0] === '--preview' &&
+      args.slice(2).every((value) => /^[1-9][0-9]*$/.test(value));
+    requireShape(!args.length || history || sizing, 'Expected --history-check or --preview long|short SATS LEVERAGE');
+    const preview = sizing ? { side: args[1], sats: Number(args[2]), leverage: Number(args[3]) } : null;
+    console.log(JSON.stringify(await checkSignet({ history, preview })));
   } catch (err) {
     console.error(err.message);
     process.exitCode = 1;

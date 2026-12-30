@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { checkSignet, reconcileLightning, reconcileLightningPages, validate } from '../scripts/sats-tap-signet.mjs';
+import { checkSignet, readSignetTransfer, reconcileLightning, reconcileLightningPages, validate } from '../scripts/sats-tap-signet.mjs';
 const now = Date.UTC(2026, 0, 1, 1, 0, 5);
 const clock = () => now;
 const iso = (ms) => new Date(now + ms).toISOString();
@@ -166,4 +166,75 @@ test('rejects account or direction changes, broken cursors and extra pages', () 
     { nextCursor: first.nextCursor }, { nextCursor: iso(0) }, { nextCursor: 'bad' }])
     assert.throws(() => reconcileLightningPages(deposit, [first, { ...last, ...change }]));
   assert.throws(() => reconcileLightningPages(deposit, [first, last, first]));
+});
+
+async function size(preview, change = () => {}) {
+  const data = fixtures();
+  data[0][0].limits = { maxOrderQuantity: 100 };
+  change(data[0][0], data[1]);
+  return (await checkSignet({ preview, clock, env, request: async (url, opts) => {
+    assert.equal(opts.method, 'GET');
+    assert.deepEqual(opts.headers, { Accept: 'application/json' });
+    return Response.json(data.shift());
+  } })).preview;
+}
+const budget = { side: 'long', sats: 10000000, leverage: 2 };
+test('sizes inverse contracts at ask or bid and rounds margin up within budget', async () => {
+  const long = await size(budget);
+  assert.equal(long.quantityUsd, 10);
+  assert.equal(long.estimatedMarginSats, budget.sats);
+  const short = await size({ ...budget, side: 'short' });
+  assert.equal(short.quantityUsd, 9);
+  assert.equal(short.estimatedMarginSats, 9183674);
+  assert.equal(short.remainingBeforeFeesSats, 816326);
+  assert.equal(short.feesIncluded, false);
+});
+test('uses the matching size tier and rounds down to the contract step', async () => {
+  const result = await size({ ...budget, sats: 61000000 }, (m, t) => {
+    m.quantityStep = 5;
+    t.prices.push({ minSize: 50, maxSize: 100, bidPrice: 45, askPrice: 55 });
+  });
+  assert.equal(result.quantityUsd, 65);
+});
+test('blocks invalid sizes, limits, ambiguous edges, stale quotes and invalid ticks', async () => {
+  for (const change of [{ leverage: 101 }, { sats: 1 }, { sats: 50000000 }, { side: 'other' }, { sats: 1.2 }])
+    await assert.rejects(size({ ...budget, ...change }));
+  await assert.rejects(size(budget, (m) => { m.limits.maxOrderQuantity = 9; }));
+  await assert.rejects(size(budget, (_, t) => { t.time = iso(-60000); }));
+  await assert.rejects(size(budget, (_, t) => { t.prices[0].askPrice = 50.1; }));
+});
+const binding = { account: 'A', key: env.LNM_SIGNET_KEY };
+test('signed reader follows a fixed time window and includes encoded cursors in signatures', async () => {
+  let calls = 0;
+  const request = async (url, opts) => {
+    assert.equal(url.origin + url.pathname, 'https://api.signet.lnmarkets.com/v3/account/deposits/lightning');
+    assert.equal(opts.method, 'GET');
+    assert.equal(opts.redirect, 'error');
+    assert.equal(url.searchParams.get('to'), iso(0));
+    assert.equal(url.searchParams.get('cursor'), calls ? first.nextCursor : null);
+    assert.equal(opts.headers['LNM-ACCESS-SIGNATURE'], createHmac('sha256', env.LNM_SIGNET_SECRET)
+      .update(now + 'get' + url.pathname + url.search).digest('base64'));
+    return Response.json(calls++ ? last : first);
+  };
+  const result = await readSignetTransfer(deposit, { request, env, binding, clock });
+  assert.deepEqual(result, { state: 'pending', complete: true, creditAllowed: false, retryAllowed: false });
+  assert.equal(calls, 2);
+});
+test('rejects missing or mismatched account binding before private reads', async () => {
+  const calls = [];
+  for (const bad of [null, { ...binding, account: 'B' }, { ...binding, key: 'other' }])
+    await assert.rejects(readSignetTransfer(deposit, { env, binding: bad, request: mock(calls), clock }));
+  assert.equal(calls.length, 0);
+});
+test('a repeated cursor stops the reader and incomplete pages never yield settlement', async () => {
+  await assert.rejects(readSignetTransfer(deposit, { env, binding, clock,
+    request: async () => Response.json(first) }), /sequence/);
+  let count = 0;
+  const result = await readSignetTransfer(withdrawal, { env, binding, clock, request: async (url) => {
+    assert.equal(url.pathname, '/v3/account/withdrawals/lightning');
+    return Response.json({ data: count ? [] : [{ ...record, status: 'processed', fee: 10 }],
+      nextCursor: iso(-2000 * ++count) });
+  } });
+  assert.equal(count, 20);
+  assert.deepEqual(result, { state: 'unknown', complete: false, creditAllowed: false, retryAllowed: false });
 });
