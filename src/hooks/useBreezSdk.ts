@@ -944,13 +944,8 @@ export function useBreezSdk(
     shownPaymentIdsRef.current.clear();
     hasCompletedPaymentSnapshotRef.current = false;
 
-    if (secureStorage.isSupported()) {
-      try {
-        await secureStorage.clearSeed();
-      } catch {
-        // storeSeed below overwrites anyway.
-      }
-    }
+    // The replacement is cached in device-only storage. Switching does
+    // not establish that the biometric record belongs to this wallet.
 
     // Persist the target RP before connect so a resume/relaunch derives under it.
     if (rpId) setPasskeyRpId(rpId);
@@ -1094,17 +1089,8 @@ export function useBreezSdk(
       }
     }
 
-    // Wipe the previous identity's seed from secure storage so the
-    // startup probe doesn't auto-rehydrate the old wallet on the way
-    // back through PasskeyPage.
-    if (secureStorage.isSupported()) {
-      try {
-        await secureStorage.clearSeed();
-      } catch {
-        // Best effort; the next storeSeed overwrites.
-      }
-    }
-
+    // Pinning only selects a credential. Preserve recovery data even if
+    // the next passkey prompt is cancelled or the credential is missing.
     setSdk(null);
     setIsConnected(false);
     setIsSyncing(false);
