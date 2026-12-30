@@ -1,6 +1,7 @@
 import {act, cleanup, renderHook, waitFor} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {BreezSdk, Seed} from '@breeztech/breez-sdk-spark';
+import {secureStorage, deviceOnlyStorage} from '../services/secureStorage';
 import {useBreezSdk} from './useBreezSdk';
 
 const mocks = vi.hoisted(() => ({
@@ -144,6 +145,38 @@ describe('send authorization at wallet connection boundaries', () => {
     expect(mocks.deviceStore).not.toHaveBeenCalled();
     expect(mocks.secureStore).not.toHaveBeenCalled();
     expect(mocks.saveMnemonic).not.toHaveBeenCalled();
+  });
+
+  it.each(['label', 'RP', 'credential'])('preserves native recovery records during a %s switch before replacement', async kind => {
+    const {result} = await mount();
+    await act(async () => { await result.current.connectWallet(seed, false, 'Personal'); });
+    mocks.native.mockReturnValue(true);
+    mocks.secureSupported.mockReturnValue(true);
+    mocks.deviceSupported.mockReturnValue(true);
+    vi.mocked(secureStorage.clearSeed).mockClear();
+    vi.mocked(deviceOnlyStorage.clearSeed).mockClear();
+    mocks.deviceStore.mockClear();
+
+    if (kind === 'credential') {
+      const pinned = vi.fn();
+      await act(async () => { await result.current.prepareSwitchPasskeyCredential('disposable-id', pinned); });
+      expect(pinned).toHaveBeenCalledOnce();
+    } else {
+      mocks.derive.mockResolvedValue({wallet: {seed: nextSeed, label: 'Savings'}});
+      mocks.connect.mockRejectedValueOnce(new Error('offline'));
+      await act(async () => {
+        const switching = kind === 'label'
+          ? result.current.switchPasskeyLabel('Savings')
+          : result.current.switchPasskeyRp('getyoursats.com');
+        await expect(switching).rejects.toThrow('offline');
+      });
+    }
+
+    expect(result.current.sdk).toBeNull();
+    expect(policy().isActive()).toBe(false);
+    expect(mocks.deviceStore).not.toHaveBeenCalled();
+    expect(deviceOnlyStorage.clearSeed).not.toHaveBeenCalled();
+    expect(secureStorage.clearSeed).not.toHaveBeenCalled();
   });
 
   it('rebinds authorization to a newly selected label and revokes the previous session', async () => {
