@@ -214,3 +214,26 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exitCode = 1;
   }
 }
+
+// Offline only. Each page carries the trusted request context and the cursor
+// used to request it. A truncated search cannot rule out conflicting evidence.
+export function reconcileLightningPages(intent, pages) {
+  const check = (ok) => requireShape(ok, 'Invalid Lightning history sequence');
+  check(Array.isArray(pages) && pages.length > 0 && pages.length <= 20);
+  const rows = [];
+  let cursor = null;
+  for (const [index, page] of pages.entries()) {
+    check(page && page.account === intent?.account && page.direction === intent?.direction &&
+      page.cursor === cursor && Array.isArray(page.data) && page.data.length <= 1000);
+    if (page.nextCursor === null) {
+      check(index === pages.length - 1);
+    } else {
+      check(Number.isFinite(time(page.nextCursor)) &&
+        (cursor === null || time(page.nextCursor) < time(cursor)));
+    }
+    rows.push(...page.data);
+    cursor = page.nextCursor;
+  }
+  const result = reconcileLightning(intent, pages[0], rows);
+  return cursor === null ? result : { ...result, state: 'unknown' };
+}

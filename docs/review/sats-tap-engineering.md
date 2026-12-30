@@ -61,3 +61,9 @@ LN Markets confirmed API delegation and direct Lightning deposits and withdrawal
 The Signet history diagnostic checks one record per direction when available. Use only account:deposits:read and account:withdrawals:read. Empty results establish no record compatibility. See [deposits](https://docs.lnmarkets.com/en/api/deposits/account.getLightningDeposits/) and [withdrawals](https://docs.lnmarkets.com/en/api/withdrawals/account.getLightningWithdrawals/).
 
 The offline reconcileLightning helper requires an existing venue ID, payment hash, amount in sats, direction and trusted account context. Processed withdrawals require a known fee within the approved cap in sats. No matching record means unknown, including when a page is incomplete. Duplicate or conflicting matches require investigation. No state permits automatic retries or credit. Independently confirm wallet settlement. Verify actual pending fields, fees, pagination and account binding with authorised Signet fixtures before connecting the helper. No live calls or wallet changes.
+
+### Pilot follow-up and paginated evidence
+
+The 30 December follow-up was delivered to LN Markets support for ticket 174347439. Delegation scopes, revocation, embedded market data rights, dedicated Signet access and India eligibility await confirmation.
+
+Offline reconcileLightningPages accepts up to 20 pages of 1,000 records for one account and direction. Attach the request cursor (null initially) and trusted account and direction to each response. The model assumes strictly decreasing date cursors for newest-first results. Verify this assumption on Signet. Incomplete history yields unknown even on an early match. Conflicts across pages stop reconciliation. The one-record diagnostic remains unchanged.

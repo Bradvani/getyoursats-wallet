@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { checkSignet, reconcileLightning, validate } from '../scripts/sats-tap-signet.mjs';
+import { checkSignet, reconcileLightning, reconcileLightningPages, validate } from '../scripts/sats-tap-signet.mjs';
 const now = Date.UTC(2026, 0, 1, 1, 0, 5);
 const clock = () => now;
 const iso = (ms) => new Date(now + ms).toISOString();
@@ -148,4 +148,22 @@ test('history diagnostic rejects malformed records without logging private data'
     request: (url, opts) => calls.length < 3 ? request(url, opts) :
       Response.json({ data: [{ ...record, paymentHash: 'private' }], nextCursor: null }),
   }), { message: 'Invalid Lightning history record' });
+});
+
+const first = { account: 'A', direction: 'deposits', cursor: null, nextCursor: iso(-500), data: [] };
+const last = { ...first, cursor: first.nextCursor, nextCursor: null, data: [record] };
+test('finds a transfer on a later page without granting credit', () => {
+  assert.deepEqual(reconcileLightningPages(deposit, [first, last]),
+    { state: 'pending', retryAllowed: false, creditAllowed: false });
+});
+test('truncated history cannot confirm settlement even with an early match', () => {
+  const partial = { ...first, data: [{ ...record, settledAt: iso(0) }] };
+  assert.equal(reconcileLightningPages(deposit, [partial]).state, 'unknown');
+  assert.throws(() => reconcileLightningPages(deposit, [partial, last]));
+});
+test('rejects account or direction changes, broken cursors and extra pages', () => {
+  for (const change of [{ account: 'B' }, { direction: 'withdrawals' }, { cursor: null },
+    { nextCursor: first.nextCursor }, { nextCursor: iso(0) }, { nextCursor: 'bad' }])
+    assert.throws(() => reconcileLightningPages(deposit, [first, { ...last, ...change }]));
+  assert.throws(() => reconcileLightningPages(deposit, [first, last, first]));
 });
