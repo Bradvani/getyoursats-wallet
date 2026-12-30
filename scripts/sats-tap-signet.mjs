@@ -86,6 +86,49 @@ export function validate(marketList, ticker, page, now) {
   };
 }
 
+// Only inspect evidence. Account and direction come from the authenticated
+// request context, never from a browser or an untrusted payment callback.
+function inspectRow(direction, row) {
+  const valid = (ok) => requireShape(ok, 'Invalid Lightning history record');
+  valid(row && typeof row.id === 'string' && row.id.trim().length > 0 &&
+    Number.isSafeInteger(row.amount) && row.amount > 0 &&
+    typeof row.paymentHash === 'string' && /^[a-f0-9]{64}$/i.test(row.paymentHash) &&
+    Number.isFinite(time(row.createdAt)));
+  if (direction === 'deposits') {
+    valid(!('status' in row));
+    if (row.settledAt == null) return 'pending';
+    valid(time(row.settledAt) >= time(row.createdAt));
+    return 'venue-settled';
+  }
+  valid(direction === 'withdrawals' && !('settledAt' in row) &&
+    ['processing', 'processed', 'failed'].includes(row.status));
+  if (row.fee != null) valid(Number.isSafeInteger(row.fee) && row.fee >= 0);
+  return row.status;
+}
+
+export function reconcileLightning(intent, context, rows) {
+  const check = (ok) => requireShape(ok, 'Inconsistent Lightning evidence');
+  check(intent && context && typeof intent.account === 'string' && intent.account.trim() &&
+    intent.account === context.account && intent.direction === context.direction &&
+    ['deposits', 'withdrawals'].includes(intent.direction) &&
+    typeof intent.paymentHash === 'string' && /^[a-f0-9]{64}$/i.test(intent.paymentHash) &&
+    typeof intent.id === 'string' && intent.id.trim() &&
+    Number.isSafeInteger(intent.amount) && intent.amount > 0 && Array.isArray(rows));
+  let state = 'unknown';
+  for (const row of rows) {
+    const observed = inspectRow(context.direction, row);
+    const sameHash = row.paymentHash.toLowerCase() === intent.paymentHash.toLowerCase();
+    if (!sameHash && row.id !== intent.id) continue;
+    check(state === 'unknown' && sameHash && row.id === intent.id && row.amount === intent.amount);
+    if (observed === 'processed') {
+      check(Number.isSafeInteger(intent.maxFee) && intent.maxFee >= 0 &&
+        row.fee != null && row.fee <= intent.maxFee);
+    }
+    state = observed;
+  }
+  return { state, retryAllowed: false, creditAllowed: false };
+}
+
 export async function checkSignet({
   history = false,
   env = process.env,
@@ -150,9 +193,10 @@ export async function checkSignet({
     for (const direction of ['deposits', 'withdrawals']) {
       const page = await get('/account/' + direction + '/lightning?limit=1', true);
       requireShape(
-        Array.isArray(page?.data) && page.data.length <= 1 && 'nextCursor' in page,
+        Array.isArray(page?.data) && page.data.length <= 1 && (page.nextCursor === null || Number.isFinite(time(page.nextCursor))),
         'Unexpected Lightning history envelope',
       );
+      for (const row of page.data) inspectRow(direction, row);
     }
   }
   return { ...result, lightningHistory: history ? 'pass' : 'not requested', execution: 'disabled' };

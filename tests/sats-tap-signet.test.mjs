@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { checkSignet, validate } from '../scripts/sats-tap-signet.mjs';
+import { checkSignet, reconcileLightning, validate } from '../scripts/sats-tap-signet.mjs';
 const now = Date.UTC(2026, 0, 1, 1, 0, 5);
 const clock = () => now;
 const iso = (ms) => new Date(now + ms).toISOString();
@@ -113,4 +113,39 @@ test('does not expose upstream response body or transport error', async () => {
   ]) {
     await assert.rejects(checkSignet({ request }), (e) => !e.message.includes('private'));
   }
+});
+
+const deposit = { account: 'A', direction: 'deposits', id: 'test', amount: 5000, paymentHash: 'ab'.repeat(32) };
+const withdrawal = { ...deposit, direction: 'withdrawals', maxFee: 100 };
+const record = { id: 'test', amount: 5000, paymentHash: 'AB'.repeat(32), createdAt: iso(-1000) };
+test('missing or pending deposits never authorise a retry or credit', () => {
+  for (const [rows, state] of [[[], 'unknown'], [[record], 'pending'],
+    [[{ ...record, settledAt: iso(0) }], 'venue-settled']]) {
+    assert.deepEqual(reconcileLightning(deposit, deposit, rows), { state, retryAllowed: false, creditAllowed: false });
+  }
+});
+test('even a processed withdrawal needs independent wallet evidence', () => {
+  for (const status of ['processing', 'processed', 'failed']) {
+    assert.deepEqual(reconcileLightning(withdrawal, withdrawal, [{ ...record, status, fee: 10 }]),
+      { state: status, retryAllowed: false, creditAllowed: false });
+  }
+  for (const fee of [undefined, -1, 101, 0.1]) {
+    assert.throws(() => reconcileLightning(withdrawal, withdrawal, [{ ...record, status: 'processed', fee }]));
+  }
+});
+test('rejects crossed accounts, wrong routes, conflicts and duplicate evidence', () => {
+  for (const context of [withdrawal, { ...deposit, account: 'B' }])
+    assert.throws(() => reconcileLightning(deposit, context, [record]));
+  for (const change of [{ id: 'other' }, { amount: 10 }, { paymentHash: 'aa'.repeat(32) },
+    { settledAt: iso(-2000) }, { settledAt: 'invalid' }, { status: 'processed' }])
+    assert.throws(() => reconcileLightning(deposit, deposit, [{ ...record, ...change }]));
+  assert.throws(() => reconcileLightning(deposit, deposit, [record, record]));
+});
+test('history diagnostic rejects malformed records without logging private data', async () => {
+  const calls = [];
+  const request = mock(calls);
+  await assert.rejects(checkSignet({ env, clock, history: true,
+    request: (url, opts) => calls.length < 3 ? request(url, opts) :
+      Response.json({ data: [{ ...record, paymentHash: 'private' }], nextCursor: null }),
+  }), { message: 'Invalid Lightning history record' });
 });
