@@ -183,4 +183,21 @@ describe('durable direct payment authorization',()=>{
     expect(localStorage.getItem(key)).toBe('');
     expect(hasPendingGysPaymentIntent()).toBe(true);
   });
+  it('blocks fallback and retry while the pending record cannot be read',async()=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const lookup=vi.fn(async()=>({payment:{id:intent.id,status:'completed'} as Payment}));
+    const read=vi.spyOn(localStorage,'getItem').mockImplementation(()=>{throw new Error('Storage unavailable');});
+    try{
+      await expect(checkGysPaymentIntent(identity,lookup)).rejects.toThrow('Storage unavailable');
+      await expect(reserveGysPaymentIntent(identity,{...intent,id:'retry'},lookup)).rejects.toThrow('Storage unavailable');
+      expect(lookup).not.toHaveBeenCalled();
+    }finally{
+      read.mockRestore();
+    }
+
+    expect(hasPendingGysPaymentIntent()).toBe(true);
+    await expect(checkGysPaymentIntent(identity,lookup)).rejects.toThrow('Check payment history');
+    expect(lookup).toHaveBeenCalledExactlyOnceWith({paymentId:intent.id});
+    expect(hasPendingGysPaymentIntent()).toBe(false);
+  });
 });
