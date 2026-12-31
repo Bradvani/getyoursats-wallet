@@ -200,4 +200,20 @@ describe('durable direct payment authorization',()=>{
     expect(lookup).toHaveBeenCalledExactlyOnceWith({paymentId:intent.id});
     expect(hasPendingGysPaymentIntent()).toBe(false);
   });
+  it('preserves an unresolved send if the browser denies the lock during settlement',async()=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const receipt={id:intent.id,status:'completed'} as Payment;
+    const lock=vi.spyOn(navigator.locks,'request').mockRejectedValueOnce(new Error('Lock denied'));
+    try{
+      await expect(finishGysPaymentIntent(identity,intent.id,receipt)).rejects.toThrow('Lock denied');
+    }finally{
+      lock.mockRestore();
+    }
+    expect(hasPendingGysPaymentIntent()).toBe(true);
+    await expect(reserveGysPaymentIntent(identity,{...intent,id:'retry'},missing)).rejects.toThrow('Check payment history');
+    const lookup=vi.fn(async()=>({payment:receipt}));
+    await expect(checkGysPaymentIntent(identity,lookup)).rejects.toThrow('Check payment history');
+    expect(lookup).toHaveBeenCalledExactlyOnceWith({paymentId:intent.id});
+    expect(hasPendingGysPaymentIntent()).toBe(false);
+  });
 });
