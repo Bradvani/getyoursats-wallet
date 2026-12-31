@@ -174,9 +174,9 @@ export type SdkEventUnsubscribe = () => void;
 /**
  * Where the seed handed to `connectWallet` came from. Gates the
  * post-connect persist block: `'onboarding'` writes to secure storage,
- * `'secureStorage'` skips it (the seed was just retrieved from there).
+ * `'secureStorage'` and `'legacyNative'` reconnect without writing.
  */
-export type ConnectSeedSource = 'onboarding' | 'secureStorage';
+export type ConnectSeedSource = 'onboarding' | 'secureStorage' | 'legacyNative';
 
 export interface BreezSdkActions {
   claimNativeLightningAddress: (username: string) => Promise<LightningAddressInfo>;
@@ -579,13 +579,10 @@ export function useBreezSdk(
         );
       }
 
-      // Persist the seed. Skip entirely when it was just retrieved from
-      // the native vault. Native => device-only tier, always (silent
-      // launch; PIN/biometric gating is app-level, see appLock.ts).
-      // Web passkey => no cache, web non-passkey => plaintext fallback.
-      // Failures are non-fatal: the wallet is already connected, and
-      // the storage layer emits its own typed breadcrumb.
-      if (source !== 'secureStorage') {
+      // Native onboarding requires a successful device-only write.
+      // Reconnects from either native source must leave storage intact.
+      // Web passkeys are never cached here.
+      if (source === 'onboarding') {
         if (deviceOnlyStorage.isSupported()) {
           try {
             await deviceOnlyStorage.storeSeed(seed);
@@ -1422,7 +1419,10 @@ export function useBreezSdk(
         if (savedMnemonic) {
           try {
             setIsLoading(true);
-            await connectWallet({ type: 'mnemonic', mnemonic: savedMnemonic }, false);
+            // Only migrateLegacyMnemonicIfNeeded may copy a retained phrase
+            // into the vault. A negative presence probe can hide a read error.
+            const source = deviceOnlyStorage.isSupported() ? 'legacyNative' : 'onboarding';
+            await connectWallet({ type: 'mnemonic', mnemonic: savedMnemonic }, false, undefined, source);
           } catch (e) {
             logger.error(LogCategory.SDK, 'Failed to connect with saved mnemonic', { error: formatError(e) });
             setError('Failed to connect with saved mnemonic. Please try again.');

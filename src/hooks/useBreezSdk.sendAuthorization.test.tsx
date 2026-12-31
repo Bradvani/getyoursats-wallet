@@ -332,6 +332,25 @@ describe('native recovery after a positive storage probe', () => {
     expect(mocks.connect).toHaveBeenCalledTimes(1);
   });
 
+  it.each([false, true])('does not retry a retained legacy phrase as a vault write (biometric present: %s)', async (bound) => {
+    mocks.native.mockReturnValue(true);
+    mocks.secureSupported.mockReturnValue(true);
+    mocks.deviceSupported.mockReturnValue(true);
+    mocks.savedMnemonic.mockReturnValue('disposable retained phrase');
+    vi.mocked(secureStorage.hasStoredSeed).mockResolvedValue(bound);
+    // A failed device probe can report false even when another record exists.
+    vi.mocked(deviceOnlyStorage.hasStoredSeed).mockResolvedValue(false);
+    vi.mocked(deviceOnlyStorage.retrieveSeed).mockResolvedValue(nextSeed);
+
+    const {result} = renderHook(() => useBreezSdk(vi.fn()));
+    await waitFor(() => expect(result.current.startupState).toBe('connected'));
+    expect(mocks.connect).toHaveBeenCalledOnce();
+    expect(mocks.deviceStore).not.toHaveBeenCalled();
+    expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+    expect(secureStorage.clearSeed).not.toHaveBeenCalled();
+    expect(deviceOnlyStorage.clearSeed).not.toHaveBeenCalled();
+  });
+
   it('keeps the biometric record when a saved phrase is present', async () => {
     mocks.native.mockReturnValue(true);
     mocks.secureSupported.mockReturnValue(true);
