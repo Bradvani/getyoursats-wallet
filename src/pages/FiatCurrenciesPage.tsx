@@ -10,11 +10,16 @@ import {currencyCopy} from '../locales/currencies';
 
 // Fold keyboard width variants and Latin accents for keyboard input without stripping vowel marks from other scripts.
 function searchKey(value: string, language: string) {
-  return value.normalize('NFKD').toLocaleLowerCase(language)
+  const key = value.normalize('NFKD').toLocaleLowerCase(language)
     .replace(/([a-z])[\u0300-\u036f]+/g, '$1')
     // Match plain alef against أ and إ after decomposition, preserving other marks.
     .replace(/ا[\u0654\u0655]/g, 'ا')
     .replace(/đ/g, 'd');
+  // Japanese IMEs can leave a reading in hiragana while Intl uses katakana.
+  // NFKD keeps voicing marks separate, so only shift the base kana.
+  return language === 'ja'
+    ? key.replace(/[ぁ-ゖ]/g, kana => String.fromCharCode(kana.charCodeAt(0) + 0x60))
+    : key;
 }
 
 export default function FiatCurrenciesPage({onBack}: {onBack: () => void}) {
