@@ -9,6 +9,7 @@ import GetYourSatsPos from '../getyoursats/PosPage';
 import {featureAvailability} from '../getyoursats/featureAvailability';
 import PosErrorBoundary from '../components/PosErrorBoundary';
 import {rampnowQuote} from '../getyoursats/rampnowQuote';
+import SatsTap from '../features/satsTap/SatsTap';
 import PartnerBuyDialog from '../getyoursats/PartnerBuyDialog';
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useWallet } from '../contexts/WalletContext';
@@ -115,6 +116,7 @@ const WalletPage: React.FC<WalletPageProps> = ({
 
   const { historyOpen, setHistoryOpen, gysPosOpen, setGysPosOpen, navigate } = useWalletNavigation(onReturnToWallet, onOpenSettings);
   const externalBtcQuote = rampnowQuote(import.meta.env.VITE_RAMP_NOW_PUBLIC_ENABLED, import.meta.env.VITE_RAMP_NOW_PUBLIC_KEY, network);
+  const [practiceOpen, setPracticeOpen] = useState(false);
   const [partnerBuyOpen,setPartnerBuyOpen] = useState(false);
   const primaryLightningAddress = useLightningAddress();
   const [isSendDialogOpen, setIsSendDialogOpen] = useState(false);
@@ -161,7 +163,7 @@ const WalletPage: React.FC<WalletPageProps> = ({
   const tourRequested = Boolean(walletSetup?.scope && walletSetup.progress.tourStatus === 'active');
   const showHistory = historyOpen;
   const setupPaused = !setupTourAllowed || settingsActive || isSendDialogOpen || isReceiveDialogOpen || isQrScannerOpen ||
-    isMenuOpen || isBuyBitcoinOpen || partnerBuyOpen || gysPosOpen || Boolean(selectedPayment) ||
+    practiceOpen || isMenuOpen || isBuyBitcoinOpen || partnerBuyOpen || gysPosOpen || Boolean(selectedPayment) ||
     Boolean(selectedDeposit) || Boolean(selectedExitId) || Boolean(saveContactAddress);
   const startTour = () => { navigate('wallet'); walletSetup?.beginTour(); };
   const nextTourStep = () => { walletSetup?.next(); };
@@ -469,6 +471,7 @@ const WalletPage: React.FC<WalletPageProps> = ({
       />
 
       {/* Side Menu */}
+      {practiceOpen && <SatsTap onClose={() => setPracticeOpen(false)} />}
       {gysPosOpen&&<PosErrorBoundary onClose={()=>setGysPosOpen(false)}><GetYourSatsPos onClose={()=>setGysPosOpen(false)}/></PosErrorBoundary>}
       {partnerBuyOpen&&(externalBtcQuote || featureAvailability.buyBitcoin)&&<PartnerBuyDialog rampnowUrl={externalBtcQuote} network={network} onClose={()=>setPartnerBuyOpen(false)}/>}
       <SideMenu
@@ -480,6 +483,7 @@ const WalletPage: React.FC<WalletPageProps> = ({
         onOpenFiatCurrencies={onOpenFiatCurrencies}
         onOpenDca={onOpenDca}
         onOpenScan={handleScanFromWallet}
+        onOpenPractice={import.meta.env.VITE_SATS_TAP_PRACTICE === 'true' ? () => setPracticeOpen(true) : undefined}
         onOpenMerchantPos={()=>setGysPosOpen(true)}
         externalBtcAvailable={Boolean(externalBtcQuote)}
         onOpenPartnerBuy={()=>setPartnerBuyOpen(true)}
