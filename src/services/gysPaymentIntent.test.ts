@@ -216,4 +216,27 @@ describe('durable direct payment authorization',()=>{
     expect(lookup).toHaveBeenCalledExactlyOnceWith({paymentId:intent.id});
     expect(hasPendingGysPaymentIntent()).toBe(false);
   });
+  it('serializes a retry behind an in-flight pending lookup and retains the original ID',async()=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    let release!:()=>void;
+    const gate=new Promise<void>(resolve=>{release=resolve;});
+    const lookup=vi.fn(async()=>{
+      await gate;
+      return {payment:{id:intent.id,status:'pending'} as Payment};
+    });
+    const first=checkGysPaymentIntent(identity,lookup);
+    await vi.waitFor(()=>expect(lookup).toHaveBeenCalledOnce());
+    const retry=reserveGysPaymentIntent(identity,{...intent,id:'retry'},lookup);
+    const outcomes=Promise.allSettled([first,retry]);
+    try{
+      await new Promise(resolve=>setTimeout(resolve,0));
+      expect(lookup).toHaveBeenCalledOnce();
+    }finally{
+      release();
+    }
+    expect((await outcomes).map(result=>result.status)).toEqual(['rejected','rejected']);
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(lookup).toHaveBeenLastCalledWith({paymentId:intent.id});
+    expect(localStorage.getItem('gys:payment-intent:v1:'+identity)).toBe(JSON.stringify(intent));
+  });
 });
