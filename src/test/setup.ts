@@ -1,6 +1,14 @@
 import '@testing-library/jest-dom';
 import { vi, beforeEach, afterEach } from 'vitest';
 
+// Happy DOM 21 exposes Web Animations without applying interpolated styles
+// to computed CSS. Use Motion's requestAnimationFrame renderer here so
+// visibility and cancellation run against real style updates. Playwright
+// continues to exercise native browser animations.
+if ('happyDOM' in window) {
+  Reflect.deleteProperty(Element.prototype, 'animate');
+}
+
 // Mock localStorage
 const localStorageMock = (() => {
   let store: Record<string, string> = {};
