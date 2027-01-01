@@ -351,6 +351,54 @@ describe('native recovery after a positive storage probe', () => {
     expect(deviceOnlyStorage.clearSeed).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])('locks a native passkey conflict after migration (vault supported: %s)', async (supported) => {
+    mocks.native.mockReturnValue(true);
+    mocks.secureSupported.mockReturnValue(supported);
+    mocks.deviceSupported.mockReturnValue(supported);
+    mocks.passkeyMode.mockReturnValue(true);
+    mocks.savedMnemonic.mockReturnValue('disposable retained phrase');
+    mocks.derive.mockRejectedValue(new Error('unexpected prompt'));
+    const {result} = renderHook(() => useBreezSdk(vi.fn()));
+    await waitFor(() => expect(result.current.startupState).toBe('native-locked'));
+    await act(async () => { await result.current.retryUnlock(); });
+    expect(result.current.startupState).toBe('native-locked');
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.error).toBeTruthy();
+    expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+    expect(mocks.saveMnemonic).not.toHaveBeenCalled();
+    expect(mocks.derive).not.toHaveBeenCalled();
+    expect(mocks.connect).not.toHaveBeenCalled();
+    for (const vault of [secureStorage, deviceOnlyStorage]) {
+      expect(vault.retrieveSeed).not.toHaveBeenCalled();
+      expect(vault.clearSeed).not.toHaveBeenCalled();
+      expect(vault.storeSeed).not.toHaveBeenCalled();
+    }
+  });
+
+  it('keeps native passkey fallback locked if the recovery check cannot read storage', async () => {
+    mocks.native.mockReturnValue(true);
+    mocks.passkeyMode.mockReturnValue(true);
+    mocks.savedMnemonic.mockImplementation(() => { throw new Error('storage unavailable'); });
+    const {result} = renderHook(() => useBreezSdk(vi.fn()));
+    await waitFor(() => expect(result.current.startupState).toBe('native-locked'));
+    expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+    expect(mocks.derive).not.toHaveBeenCalled();
+    expect(mocks.connect).not.toHaveBeenCalled();
+  });
+
+  it('still derives the native passkey when no retained recovery record exists', async () => {
+    mocks.native.mockReturnValue(true);
+    mocks.secureSupported.mockReturnValue(true);
+    mocks.deviceSupported.mockReturnValue(true);
+    mocks.passkeyMode.mockReturnValue(true);
+    mocks.derive.mockResolvedValue({wallet: {seed, label: 'Personal'}});
+    const {result} = renderHook(() => useBreezSdk(vi.fn()));
+    await waitFor(() => expect(result.current.startupState).toBe('connected'));
+    expect(mocks.derive).toHaveBeenCalledOnce();
+    expect(mocks.connect).toHaveBeenCalledOnce();
+    expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+  });
+
   it('keeps the biometric record when a saved phrase is present', async () => {
     mocks.native.mockReturnValue(true);
     mocks.secureSupported.mockReturnValue(true);

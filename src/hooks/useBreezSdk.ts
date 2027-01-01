@@ -102,6 +102,17 @@ async function initSdkLogging() {
 // Types
 // ============================================
 
+// A failed migration can leave the only remaining copy in local storage.
+// Neither a passkey flag nor a failed presence probe identifies its owner.
+function nativeRecoveryConflict(): boolean {
+  if (!Capacitor.isNativePlatform()) return false;
+  try {
+    return isPasskeyMode() && getSavedMnemonic() != null;
+  } catch {
+    return true;
+  }
+}
+
 function nativeUnlockMessage(error: unknown): string {
   if (error instanceof SecureStorageError) {
     switch (error.code) {
@@ -286,7 +297,7 @@ export function useBreezSdk(
   // retryUnlock on their own schedules, and BiometricPrompt crashes
   // if authenticate() is called while another prompt is already live.
   const retryUnlockInFlightRef = useRef(false);
-  const retryVaultRef = useRef<'device' | 'biometric' | null>(null);
+  const retryVaultRef = useRef<'device' | 'biometric' | 'conflict' | null>(null);
   const nativeClaimInFlightRef = useRef<number | null>(null);
   const nativeWalletEpochRef = useRef(0);
   const nativeReadRevisionRef = useRef(0);
@@ -1150,6 +1161,8 @@ export function useBreezSdk(
       logger.warn(LogCategory.AUTH, 'retryUnlock:skipped (in-flight)');
       return;
     }
+    // Retry must not guess a vault or launch a passkey prompt after a conflict.
+    if (retryVaultRef.current === 'conflict') return;
     retryUnlockInFlightRef.current = true;
     if (!secureStorage.isSupported()) {
       if (!isPasskeyMode()) {
@@ -1410,8 +1423,13 @@ export function useBreezSdk(
       }
 
       // (D) Legacy flow: web, or native with no stored seed.
-      if (useLegacy) {
-        if (isPasskeyMode()) {
+      if (useLegacy && nativeRecoveryConflict()) {
+        retryVaultRef.current = 'conflict';
+        setError('Could not verify your saved wallet. Keep your app data and check your recovery backup before continuing.');
+        setStartupState('native-locked');
+        setIsLoading(false);
+      } else if (useLegacy) {
+        if (!Capacitor.isNativePlatform() && isPasskeyMode()) {
           // Passkey mode always re-derives via PRF on launch.
           clearMnemonic();
         }
