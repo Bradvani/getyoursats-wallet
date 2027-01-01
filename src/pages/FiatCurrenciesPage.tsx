@@ -15,6 +15,8 @@ function searchKey(value: string, language: string) {
     // Match plain alef against أ and إ after decomposition, preserving other marks.
     .replace(/ا[\u0654\u0655]/g, 'ا')
     .replace(/đ/g, 'd');
+  // Arabic vowel marks and elongation can accompany pasted currency names.
+  if (language === 'ar') return key.replace(/\u0640|[\u064b-\u0652]/g, '') || key;
   // Japanese IMEs can leave a reading in hiragana while Intl uses katakana.
   // NFKD keeps voicing marks separate, so only shift the base kana.
   return language === 'ja'
