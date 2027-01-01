@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { enforce, observe, exercisePoint, exerciseStart } from './journal';
 import { fresh, key, read, sample, start, type Session, type Snapshot } from './practice';
 
+const refreshMs = 10_000;
+
 export function usePractice(currency: string, fallback?: Snapshot, exercise = false) {
   const storageKey = exercise ? key + '.exercise' : key;
   const [session, setSession] = useState(() => (exercise ? exerciseStart(start()) : start()));
+  const [automatic, setAutomatic] = useState(true);
   const [temporary, setTemporary] = useState(false);
   const memory = useRef(false);
   const [error, setError] = useState('');
@@ -131,7 +134,7 @@ export function usePractice(currency: string, fallback?: Snapshot, exercise = fa
     }
     void open().catch(unavailable);
     const timer = setInterval(() => setClock(Date.now()), 1000);
-    const poll = setInterval(() => void refresh(), 30000);
+    const poll = exercise ? undefined : setInterval(() => void refresh(), refreshMs);
     document.addEventListener('visibilitychange', wake);
     function leave() {
       shut();
@@ -148,13 +151,25 @@ export function usePractice(currency: string, fallback?: Snapshot, exercise = fa
   }, [refresh, storageKey, exercise]);
   const quote = session.samples[session.samples.length - 1];
   const price = quote && !offline && (exercise || fresh(quote.time, clock)) && !locked ? quote.price : 0;
-  const advance = () =>
-    exercise && commit((s) => observe(s, exercisePoint(1 + (s.book.time - exercisePoint(0).time) / 60000)));
+  const advance = useCallback(
+    () =>
+      exercise && commit((s) => observe(s, exercisePoint(1 + (s.book.time - exercisePoint(0).time) / 60000))),
+    [exercise, commit],
+  );
+  useEffect(() => {
+    if (!exercise || locked || !automatic) return;
+    const id = setInterval(() => {
+      if (!document.hidden) advance();
+    }, refreshMs);
+    return () => clearInterval(id);
+  }, [advance, exercise, locked, automatic, session.book.time]);
   return {
     session,
     commit,
     clock: exercise ? session.book.time : clock,
     advance,
+    automatic,
+    setAutomatic,
     temporary,
     error,
     setError,

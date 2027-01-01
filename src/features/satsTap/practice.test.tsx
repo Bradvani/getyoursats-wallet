@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { fresh, read, decimal, sample, key, start } from './practice';
 import Terminal from './Terminal';
 const quote = { rates: [{ coin: 'USD', value: 100000 }], source: 'coinbase', base: 'BTC' };
@@ -105,4 +105,58 @@ it('keeps the exercise separate when spot data is unavailable', async () => {
   fireEvent.click(screen.getByText('Open simulated chart'));
   await screen.findByRole('img', { name: /BTC\/USD/ });
   expect(read().samples).toHaveLength(0);
+});
+
+it('advances one minute every ten seconds and supports paused manual steps', async () => {
+  vi.useFakeTimers();
+  try {
+    render(<Terminal startInScenario currency="USD" onClose={vi.fn()} />);
+    const step = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    };
+    await step(9999);
+    expect(localStorage.getItem(key + '.exercise')).toBeNull();
+    await step(1);
+    const time = () => read(key + '.exercise').book.time;
+    const first = time();
+    expect(first).toBeGreaterThan(0);
+    await step(10000);
+    expect(time()).toBe(first + 60000);
+    fireEvent.click(screen.getByText('Pause auto'));
+    await step(20000);
+    expect(time()).toBe(first + 60000);
+    fireEvent.click(screen.getByText('Next minute'));
+    expect(time()).toBe(first + 120000);
+    fireEvent.click(screen.getByText('Resume auto'));
+    await step(10000);
+    expect(time()).toBe(first + 180000);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it('polls spot every ten seconds and stops after exit', async () => {
+  vi.useFakeTimers();
+  try {
+    const view = render(<Terminal currency="USD" onClose={vi.fn()} />);
+    const step = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    };
+    await step(9999);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await step(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    view.unmount();
+    await step(10000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
 });

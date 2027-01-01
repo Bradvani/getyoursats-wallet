@@ -77,6 +77,8 @@ function Desk({
     locked,
     refresh,
     advance,
+    automatic,
+    setAutomatic,
     temporary,
   } = usePractice(currency, fallback, exercise);
   const { book, samples, cap, paused } = session;
@@ -219,11 +221,16 @@ function Desk({
                   </button>
                 )}
                 {exercise ? (
-                  <button className="st-primary" disabled={!!locked} onClick={() => advance()}>
-                    Next minute
-                  </button>
+                  <>
+                    <button disabled={!!locked} onClick={() => setAutomatic((a) => !a)}>
+                      {automatic ? 'Pause auto' : 'Resume auto'}
+                    </button>
+                    <button className="st-primary" disabled={!!locked} onClick={() => advance()}>
+                      Next minute
+                    </button>
+                  </>
                 ) : (
-                  <button onClick={() => void refresh()}>↻ Refresh</button>
+                  <button onClick={() => void refresh()}>↻ Refresh · 10s</button>
                 )}
               </div>
             </div>
@@ -240,7 +247,9 @@ function Desk({
                         : 'Start with 2× leverage. Try a protective stop before confirming.'}
                 </div>
                 <small>
-                  Time advances only when you step.
+                  {automatic
+                    ? 'One simulated minute every 10 seconds.'
+                    : 'Auto-refresh paused. Use Next minute to step.'}
                   {temporary ? ' Temporary session. Changes disappear on exit.' : ''}
                 </small>
               </div>
@@ -616,7 +625,7 @@ function Desk({
                 <p>
                   Virtual account shared by this browser profile.{' '}
                   {exercise
-                    ? 'Time stops between steps.'
+                    ? 'Auto-refresh advances one simulated minute every 10 seconds while visible.'
                     : 'Price sampling stops on exit. Orders resume at the next available sample.'}
                 </p>
                 <label>
