@@ -8,6 +8,22 @@ import {currencyCatalog} from '../utils/currencyCatalog';
 import {formatFiat} from '../utils/formatFiat';
 import {currencyCopy} from '../locales/currencies';
 
+// Fold keyboard width variants and Latin accents for keyboard input without stripping vowel marks from other scripts.
+function searchKey(value: string, language: string) {
+  const key = value.normalize('NFKD').toLocaleLowerCase(language)
+    .replace(/([a-z])[\u0300-\u036f]+/g, '$1')
+    // Match plain alef against أ and إ after decomposition, preserving other marks.
+    .replace(/ا[\u0654\u0655]/g, 'ا')
+    .replace(/đ/g, 'd');
+  // Arabic vowel marks and elongation can accompany pasted currency names.
+  if (language === 'ar') return key.replace(/\u0640|[\u064b-\u0652]/g, '') || key;
+  // Japanese IMEs can leave a reading in hiragana while Intl uses katakana.
+  // NFKD keeps voicing marks separate, so only shift the base kana.
+  return language === 'ja'
+    ? key.replace(/[ぁ-ゖ]/g, kana => String.fromCharCode(kana.charCodeAt(0) + 0x60))
+    : key;
+}
+
 export default function FiatCurrenciesPage({onBack}: {onBack: () => void}) {
   const {fiatCurrencies} = useFiatData();
   const {language} = usePresentation();
@@ -17,12 +33,11 @@ export default function FiatCurrenciesPage({onBack}: {onBack: () => void}) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const currencies = useMemo(() => currencyCatalog(fiatCurrencies, selected, language), [fiatCurrencies, selected, language]);
-  const normalized = query.trim().toLocaleLowerCase(language);
+  const normalized = searchKey(query.trim(), language);
   const matches = (currency: typeof currencies[number]) => !normalized || [currency.id, currency.name, currency.symbol]
-    .some(value => value.toLocaleLowerCase(language).includes(normalized));
-  const chosen = selected.map(id => currencies.find(currency => currency.id === id)).filter(currency => currency !== undefined);
-  const available = currencies.filter(currency => !selected.includes(currency.id));
-  const rows = [...chosen, ...available].filter(matches);
+    .some(value => searchKey(value, language).includes(normalized));
+  const chosen = selected.map(id => currencies.find(currency => currency.id === id)).filter(currency => currency !== undefined).filter(matches);
+  const available = currencies.filter(currency => !selected.includes(currency.id) && matches(currency));
   const save = (next: string[], active = primary) => {
     if (!next.length) return;
     setSelected(next);
@@ -51,10 +66,10 @@ export default function FiatCurrenciesPage({onBack}: {onBack: () => void}) {
       <input type="search" inputMode="search" autoComplete="off" enterKeyHint="search"
         aria-label={text.search} placeholder={text.search} data-testid="currency-search"
         className="gys-currency-search" value={query} onChange={event => setQuery(event.currentTarget.value)} />
-      <p className="sr-only" role="status" aria-live="polite">{normalized ? `${rows.length}` : status}</p>
-      {rows.length === 0 && <p className="p-6 text-sm text-spark-text-secondary" data-testid="currency-no-results">{text.empty}</p>}
+      <p className="sr-only" role="status" aria-live="polite">{normalized ? `${chosen.length + available.length}` : status}</p>
+      {!chosen.length && !available.length && <p className="p-6 text-sm text-spark-text-secondary" data-testid="currency-no-results">{text.empty}</p>}
       {[{label: text.selected, items: chosen}, {label: text.more, items: available}].map(group => {
-        const items = group.items.filter(matches);
+        const items = group.items;
         return items.length > 0 && <section key={group.label} aria-label={group.label} className="space-y-2">
           <h2 className="text-xs font-semibold text-spark-text-muted py-1">{group.label}</h2>
           {items.map(currency => {
