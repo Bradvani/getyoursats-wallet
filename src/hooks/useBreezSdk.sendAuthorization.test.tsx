@@ -368,10 +368,11 @@ describe('native recovery after a positive storage probe', () => {
     expect(mocks.saveMnemonic).not.toHaveBeenCalled();
     expect(mocks.derive).not.toHaveBeenCalled();
     expect(mocks.connect).not.toHaveBeenCalled();
+    expect(mocks.secureStore).not.toHaveBeenCalled();
+    expect(mocks.deviceStore).not.toHaveBeenCalled();
     for (const vault of [secureStorage, deviceOnlyStorage]) {
       expect(vault.retrieveSeed).not.toHaveBeenCalled();
       expect(vault.clearSeed).not.toHaveBeenCalled();
-      expect(vault.storeSeed).not.toHaveBeenCalled();
     }
   });
 
