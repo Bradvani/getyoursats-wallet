@@ -1,6 +1,7 @@
 import { saveCard } from './card';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Chart from './Chart';
+import Archive from './Archive';
 import {
   adjust,
   cancel,
@@ -17,6 +18,7 @@ import { decimal, fresh, start, type Session, type Snapshot } from './practice';
 import { usePractice } from './usePractice';
 import { formatWithSpaces as fmt } from '../../utils/formatNumber';
 import './practice.css';
+import { journal, losses, exerciseStart } from './journal';
 
 const usd = (n: number) =>
   n ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n) : '—';
@@ -41,20 +43,24 @@ function download(text: string, name: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-export default function Terminal({
+type Options = { scenarioOnly?: boolean; currency: string; onClose: () => void; fallback?: Snapshot };
+export default function Terminal(props: Options) {
+  const [exercise, setExercise] = useState(!!props.scenarioOnly);
+  return (
+    <Desk key={String(exercise)} {...props} exercise={exercise} switchMode={() => setExercise(!exercise)} />
+  );
+}
+function Desk({
+  exercise,
+  switchMode,
+  scenarioOnly,
   currency,
   onClose,
   fallback,
-}: {
-  currency: string;
-  onClose: () => void;
-  fallback?: Snapshot;
-}) {
+}: Options & { exercise: boolean; switchMode: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { session, commit, clock, error, setError, price, quote, offline, locked, refresh } = usePractice(
-    currency,
-    fallback,
-  );
+  const { session, commit, clock, error, setError, price, quote, offline, locked, refresh, advance } =
+    usePractice(currency, fallback, exercise);
   const { book, samples, cap, paused } = session;
   const [side, setSide] = useState<Side>('Long');
   const [margin, setMargin] = useState('10000');
@@ -72,6 +78,8 @@ export default function Terminal({
     const id = setTimeout(() => setNotice(''), 3200);
     return () => clearTimeout(id);
   }, [notice]);
+  const [alertInput, setAlertInput] = useState('');
+  const ticketRef = useRef<HTMLElement>(null);
   const [delta, setDelta] = useState('1000');
   useEffect(() => {
     const el = dialog.current!;
@@ -80,7 +88,12 @@ export default function Terminal({
   }, []);
   const first = samples[0]?.price;
   const change = first && price ? 100 * (price / first - 1) : 0;
-  const realized = book.history.reduce((n, h) => n + h.net, 0);
+  const stats = useMemo(() => journal(book.history), [book.history]);
+  const chartSamples = useMemo(
+    () => (exercise ? samples.map((s, i) => ({ ...s, open: samples[i - 1]?.price ?? s.price })) : samples),
+    [exercise, samples],
+  );
+  const realized = stats.total;
   const wins = book.history.filter((h) => h.net > 0).length;
   const levels = book.positions
     .flatMap((p) => [
@@ -122,7 +135,10 @@ export default function Terminal({
     setNotice('');
     setError('');
     const ok = commit((s) => {
-      if (needsPrice && (!price || !fresh(quote?.time ?? 0) || s !== session || document.hidden))
+      if (
+        needsPrice &&
+        (!price || (!exercise && !fresh(quote?.time ?? 0)) || s !== session || document.hidden)
+      )
         throw Error('Price or account changed. Review again.');
       return change(s);
     });
@@ -160,7 +176,7 @@ export default function Terminal({
         <header className="st-row st-head">
           <div className="st-inline">
             <strong>Sats Tap</strong>
-            <span className="st-chip">Practice</span>
+            <span className="st-chip">{exercise ? 'Scenario' : 'Practice'}</span>
           </div>
           <div className="st-inline">
             <button onClick={() => setLight(!light)} aria-label="Switch theme">
@@ -177,8 +193,36 @@ export default function Terminal({
               <div>
                 <b>BTC / USD</b> · Inverse perpetual
               </div>
-              <button onClick={() => void refresh()}>↻ Refresh</button>
+              <div className="st-inline">
+                {!scenarioOnly && (
+                  <button disabled={!!review} onClick={switchMode}>
+                    {exercise ? 'Return to spot' : 'Try scenario'}
+                  </button>
+                )}
+                {exercise ? (
+                  <button className="st-primary" disabled={!!locked} onClick={() => advance()}>
+                    Next minute
+                  </button>
+                ) : (
+                  <button onClick={() => void refresh()}>↻ Refresh</button>
+                )}
+              </div>
             </div>
+            {exercise && (
+              <div className="st-guide">
+                <b>Simulated BTC · virtual sats</b>
+                <div>
+                  {book.history.length
+                    ? 'Review your exits in History. Compare fees and drawdown.'
+                    : book.positions.length
+                      ? 'Advance the scenario, then close part of your position.'
+                      : book.orders.length
+                        ? 'Advance one minute at a time to watch for a fill.'
+                        : 'Start with 2× leverage. Try a protective stop before confirming.'}
+                </div>
+                <small>Time advances only when you step.</small>
+              </div>
+            )}
             <div className="st-inline">
               <strong className="st-price">{usd(price)}</strong>
               {samples.length > 1 && !!price && (
@@ -189,14 +233,65 @@ export default function Terminal({
             </div>
             <small>
               {price && quote
-                ? 'Indicative spot · ' + new Date(quote.time).toLocaleTimeString()
+                ? (exercise ? 'Simulated time · ' : 'Indicative spot · ') +
+                  new Date(quote.time).toLocaleTimeString()
                 : 'Price unavailable'}{' '}
               {offline ? '· Feed interrupted' : ''}
             </small>
-            <Chart samples={samples} levels={levels} />
-            <small>Sampled spot only. Price gaps can miss triggers. Virtual sats cannot be withdrawn.</small>
+            <Chart
+              samples={chartSamples}
+              levels={levels}
+              onLimit={
+                price && !review
+                  ? (value) => {
+                      setLimit(value.toFixed(2));
+                      setNotice('Limit added. Check direction and review the order.');
+                      requestAnimationFrame(() => ticketRef.current?.scrollIntoView?.({ block: 'start' }));
+                    }
+                  : undefined
+              }
+            />
+            {session.triggered !== undefined && (
+              <button
+                role="status"
+                onClick={() => act((s) => ({ ...s, triggered: undefined }), 'Alert cleared.', false)}
+              >
+                Price reached {usd(session.triggered)} · Dismiss
+              </button>
+            )}
+            <details>
+              <summary>{session.alert ? 'Alert at ' + usd(session.alert.price) : 'Price alert'}</summary>
+              <label>
+                BTC / USD
+                <input
+                  value={alertInput}
+                  inputMode="decimal"
+                  onChange={(e) => setAlertInput(e.target.value)}
+                />
+              </label>
+              <button
+                disabled={!price}
+                onClick={() =>
+                  act((s) => {
+                    const target = decimal(alertInput);
+                    if (target === price || target > 1e8) throw Error('Choose another price within range.');
+                    return { ...s, alert: { price: target, above: target > price }, triggered: undefined };
+                  }, 'Alert saved.')
+                }
+              >
+                Set alert
+              </button>
+              {session.alert && (
+                <button onClick={() => act((s) => ({ ...s, alert: undefined }), 'Alert cancelled.', false)}>
+                  Cancel alert
+                </button>
+              )}
+              <small>In-app only, checked on each new sample.</small>
+            </details>
+            <small>Price gaps can miss triggers. Virtual sats cannot be withdrawn.</small>
+            <Archive />
           </main>
-          <aside className="st-ticket">
+          <aside ref={ticketRef} className="st-ticket">
             <div className="st-row">
               <b>Free practice balance</b>
               <strong>{sats(book.balance)}</strong>
@@ -444,6 +539,22 @@ export default function Terminal({
                     {wins} profitable / {book.history.length} exits
                   </span>
                 </div>
+                <div className="st-summary">
+                  <div>
+                    Profitable exits{' '}
+                    <b>{book.history.length ? stats.winRate.toFixed(1) + '%' : 'No exits'}</b>
+                  </div>
+                  <div>
+                    Max realised drawdown <b>{sats(stats.drawdown)}</b>
+                  </div>
+                  <div>
+                    Fees paid <b>{sats(stats.fees)}</b>
+                  </div>
+                  <div>
+                    Net funding cost <b>{sats(stats.funding)}</b>
+                  </div>
+                </div>
+                <small>Partial exits count separately. Open positions are excluded.</small>
                 <button
                   disabled={!book.history.length}
                   onClick={() => download(JSON.stringify(book.history, null, 2), 'sats-tap-practice.json')}
@@ -472,9 +583,33 @@ export default function Terminal({
             {tab === 'Controls' && (
               <>
                 <p>
-                  Virtual account shared by this browser profile. Price sampling stops on exit. Orders resume
-                  at the next available sample.
+                  Virtual account shared by this browser profile.{' '}
+                  {exercise
+                    ? 'Time stops between steps.'
+                    : 'Price sampling stops on exit. Orders resume at the next available sample.'}
                 </p>
+                <label>
+                  Daily loss limit
+                  <select
+                    value={session.lossLimit ?? 0}
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      setReview(null);
+                      act((s) => ({ ...s, lossLimit: n }), 'Loss limit updated.', false);
+                    }}
+                  >
+                    {[0, 1000, 2500, 5000, 10000].map((n) => (
+                      <option key={n} value={n}>
+                        {n ? sats(n) : 'Off'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <small>
+                  Losses today · {sats(losses(book, clock))}. Losing exits accumulate until midnight UTC. At
+                  the limit, remaining entries cancel and new orders pause. Open positions can still lose
+                  more.
+                </small>
                 <label>
                   New order cap
                   <select
@@ -507,16 +642,16 @@ export default function Terminal({
                   positions can still close.
                 </p>
                 <div className="st-inline">
-                  {[1, 24, 720].map((hours) => (
+                  {(exercise ? [5, 15, 60] : [60, 1440, 43200]).map((minutes) => (
                     <button
-                      key={hours}
+                      key={minutes}
                       disabled={paused > clock}
                       onClick={() => {
                         setReview(null);
                         act(
                           (s) => ({
                             ...s,
-                            paused: Date.now() + hours * 3600000,
+                            paused: clock + minutes * 60000,
                             book: s.book.orders.reduce((b, o) => cancel(b, o.id), s.book),
                           }),
                           'New entries paused.',
@@ -524,7 +659,7 @@ export default function Terminal({
                         );
                       }}
                     >
-                      Pause {hours === 720 ? '30d' : hours + 'h'}
+                      Pause {minutes === 43200 ? '30d' : minutes < 60 ? minutes + 'm' : minutes / 60 + 'h'}
                     </button>
                   ))}
                 </div>
@@ -534,7 +669,12 @@ export default function Terminal({
                     if (reset) {
                       setReview(null);
                       act(
-                        (s) => ({ ...start(), paused: s.paused, cap: s.cap }),
+                        (s) => ({
+                          ...(exercise ? exerciseStart(start(), s.book.time) : start()),
+                          paused: s.paused,
+                          cap: s.cap,
+                          lossLimit: s.lossLimit,
+                        }),
                         'Practice account reset.',
                         false,
                       );

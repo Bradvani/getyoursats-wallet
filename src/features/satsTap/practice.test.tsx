@@ -65,3 +65,19 @@ describe('practice isolation', () => {
     expect(read().paused).toBeGreaterThan(Date.now());
   });
 });
+it('steps an isolated scenario, invalidates stale reviews and resumes the spot account', async () => {
+  render(<Terminal onClose={vi.fn()} currency="USD" />);
+  await screen.findByRole('img', { name: /BTC\/USD/ });
+  fireEvent.click(screen.getByText('Try scenario'));
+  await screen.findByRole('img', { name: /BTC\/USD/ });
+  fireEvent.click(screen.getByText('Review long order'));
+  fireEvent.click(screen.getByText('Next minute'));
+  expect(screen.getByText('Confirm practice')).toBeDisabled();
+  fireEvent.click(screen.getByText('Edit'));
+  fireEvent.click(screen.getByText('Review long order'));
+  fireEvent.click(screen.getByText('Confirm practice'));
+  expect(read(key + '.exercise').book.positions).toHaveLength(1);
+  fireEvent.click(screen.getByText('Return to spot'));
+  await screen.findByRole('img', { name: /BTC\/USD/ });
+  expect(read().book.positions).toHaveLength(0);
+});

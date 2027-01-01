@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ChartPointer } from 'react';
 import './chart.css';
+import { studies, type Study } from './studies';
 
 type Sample = { time: number; price: number; volume?: number; open?: number; high?: number; low?: number };
-type Bar = {
+type Bar = Study & {
   time: number;
   open: number;
   high: number;
@@ -12,7 +13,11 @@ type Bar = {
   volume?: number;
   mean?: number;
 };
-type Props = { samples: Sample[]; levels: { price: number; label: string }[] };
+type Props = {
+  onLimit?: (price: number) => void;
+  samples: Sample[];
+  levels: { price: number; label: string }[];
+};
 const price = (n: number) => Number.isFinite(n) && n > 0;
 const format = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const stamp = (ms: number) => new Date(ms).toISOString().slice(11, 16);
@@ -44,12 +49,21 @@ function aggregate(samples: Sample[], interval: number) {
       bars[i].mean = bars.slice(i - 8, i + 1).reduce((sum, b) => sum + b.close, 0) / 9;
     }
   }
-  return bars;
+  const values = studies(bars, interval);
+  return bars.map((b, i) => ({ ...b, ...values[i] }));
 }
 
-export default function Chart({ samples, levels }: Props) {
-  const [minutes, setMinutes] = useState(5);
-  const [average, setAverage] = useState(true);
+export default function Chart({ samples, levels, onLimit }: Props) {
+  const [minutes, setMinutes] = useState(1);
+  const [offset, setOffset] = useState(0);
+  const [overlay, setOverlay] = useState('EMA 12');
+  const [osc, setOsc] = useState('Off');
+  const [pick, setPick] = useState(false);
+  const [selected, setSelected] = useState<number>();
+  const tap = useRef<{ x: number; y: number } | null>(null);
+  const average = overlay === 'MA 9';
+  const lines: (keyof Study)[] =
+    overlay === 'EMA 12' ? ['ema'] : overlay === 'Bands 20' ? ['upper', 'middle', 'lower'] : [];
   const [full, setFull] = useState(false);
   const [size, setSize] = useState({ width: 340, height: 220 });
   const [zoom, setZoom] = useState(1);
@@ -84,15 +98,26 @@ export default function Chart({ samples, levels }: Props) {
   const plot = Math.max(width - 84, 60);
   const slots = Math.max(6, Math.floor(plot / (8 * zoom)));
   const stride = plot / slots;
-  const latest = bars[bars.length - 1];
+  const lastIndex = Math.max(0, bars.length - 1 - offset);
+  const latest = bars[lastIndex];
   const end = latest?.time ?? 0;
-  const visible = bars.slice(-slots).filter((b) => end - b.time < slots * interval);
+  const visible = bars
+    .slice(Math.max(0, lastIndex + 1 - slots), lastIndex + 1)
+    .filter((b) => end - b.time < slots * interval);
   const focus = visible.find((b) => b.time === cursor) ?? latest;
   const min = latest
-    ? Math.min(...visible.map((b) => Math.min(b.low, average ? (b.mean ?? b.low) : b.low)))
+    ? Math.min(
+        ...visible.map((b) =>
+          Math.min(b.low, ...lines.map((k) => b[k] ?? b.low), average ? (b.mean ?? b.low) : b.low),
+        ),
+      )
     : 0;
   const max = latest
-    ? Math.max(...visible.map((b) => Math.max(b.high, average ? (b.mean ?? b.high) : b.high)))
+    ? Math.max(
+        ...visible.map((b) =>
+          Math.max(b.high, ...lines.map((k) => b[k] ?? b.high), average ? (b.mean ?? b.high) : b.high),
+        ),
+      )
     : 1;
   const pad = Math.max((max - min) * 0.12, max * 0.00025, 0.01);
   const bottom = Math.max(0, min - pad);
@@ -123,6 +148,39 @@ export default function Chart({ samples, levels }: Props) {
     pointers.current.delete(e.pointerId);
     pinch.current.distance = 0;
   }
+  const oscillator: (keyof Study)[] = osc === 'RSI 14' ? ['rsi'] : osc === 'MACD' ? ['macd', 'signal'] : [];
+  const values = visible.flatMap((b) => oscillator.flatMap((k) => (b[k] === undefined ? [] : [b[k]!])));
+  const low = osc === 'RSI 14' ? 0 : Math.min(0, ...values);
+  const high = osc === 'RSI 14' ? 100 : Math.max(0, ...values);
+  const oy = (v: number) => 55 - (50 * (v - low)) / (high - low || 1);
+  function path(k: keyof Study, scale: (n: number) => number) {
+    return visible
+      .map((b, i) =>
+        b[k] === undefined
+          ? ''
+          : (i && visible[i - 1][k] !== undefined && b.time - visible[i - 1].time === interval ? 'L' : 'M') +
+            x(b.time) +
+            ' ' +
+            scale(b[k]!),
+      )
+      .join(' ');
+  }
+  function finish(e: ChartPointer<SVGSVGElement>) {
+    if (
+      pick &&
+      tap.current &&
+      pointers.current.size === 1 &&
+      Math.hypot(tap.current.x - e.clientX, tap.current.y - e.clientY) < 8
+    ) {
+      const rect = e.currentTarget.getBoundingClientRect(),
+        py = e.clientY - rect.top,
+        px = e.clientX - rect.left;
+      if (px >= 0 && px <= plot && py >= 10 && py <= floor)
+        setSelected(Math.round((top - ((py - 10) * (top - bottom)) / (floor - 10)) * 100) / 100);
+    }
+    tap.current = null;
+    release(e);
+  }
   const body = (
     <>
       <div className="stc-tools">
@@ -133,20 +191,13 @@ export default function Chart({ samples, levels }: Props) {
             aria-pressed={minutes === n}
             onClick={() => {
               setMinutes(n);
+              setOffset(0);
               setCursor(null);
             }}
           >
             {n === 60 ? '1h' : n + 'm'}
           </button>
         ))}
-        <button
-          type="button"
-          title="9-bar simple moving average"
-          aria-pressed={average}
-          onClick={() => setAverage(!average)}
-        >
-          MA 9
-        </button>
         <button type="button" aria-label="Zoom out" onClick={() => changeZoom(zoom / 1.4)}>
           −
         </button>
@@ -161,6 +212,86 @@ export default function Chart({ samples, levels }: Props) {
           {full ? '×' : '⛶'}
         </button>
       </div>
+      <div className="stc-actions">
+        <select aria-label="Price overlay" value={overlay} onChange={(e) => setOverlay(e.target.value)}>
+          {['Off', 'MA 9', 'EMA 12', 'Bands 20'].map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+        <select aria-label="Oscillator" value={osc} onChange={(e) => setOsc(e.target.value)}>
+          {['Off', 'RSI 14', 'MACD'].map((n) => (
+            <option key={n} value={n}>
+              {n === 'Off' ? 'Study' : n}
+            </option>
+          ))}
+        </select>
+        {onLimit && latest && (
+          <button
+            type="button"
+            aria-pressed={pick}
+            onClick={() => {
+              setPick(!pick);
+              setSelected(undefined);
+            }}
+          >
+            {pick ? 'Cancel' : 'Tap limit'}
+          </button>
+        )}
+      </div>
+      {bars.length > slots && (
+        <div className="stc-readout">
+          <button
+            type="button"
+            disabled={!lastIndex}
+            onClick={() => {
+              setCursor(null);
+              setOffset(Math.min(bars.length - 1, offset + Math.max(1, visible.length - 1)));
+            }}
+          >
+            Earlier
+          </button>
+          <button
+            type="button"
+            disabled={!offset}
+            onClick={() => {
+              setCursor(null);
+              setOffset(Math.max(0, offset - slots + 1));
+            }}
+          >
+            Later
+          </button>
+          {offset > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setCursor(null);
+                setOffset(0);
+              }}
+            >
+              Most recent
+            </button>
+          )}
+        </div>
+      )}
+      {pick && onLimit && (
+        <div className="stc-readout" role="status">
+          {selected ? (
+            <button
+              type="button"
+              onClick={() => {
+                onLimit(selected);
+                setPick(false);
+                setSelected(undefined);
+                setFull(false);
+              }}
+            >
+              Use ${format.format(selected)} in ticket
+            </button>
+          ) : (
+            'Tap a price or use the arrows and Enter to select a close.'
+          )}
+        </div>
+      )}
       <div className="stc-readout">
         {focus ? (
           <>
@@ -177,6 +308,11 @@ export default function Chart({ samples, levels }: Props) {
             ).map(([k, v]) => (
               <span key={k}>
                 {k} <b>{format.format(v)}</b>
+              </span>
+            ))}
+            {lines.map((k) => (
+              <span key={k}>
+                {k} {focus[k] === undefined ? '…' : format.format(focus[k]!)}
               </span>
             ))}
             {average && focus.mean !== undefined && <span>MA {format.format(focus.mean)}</span>}
@@ -201,10 +337,14 @@ export default function Chart({ samples, levels }: Props) {
             aria-label={
               'BTC/USD · ' +
               minutes +
-              ' minute chart. Use arrow keys to inspect bars. Last close ' +
+              ' minute chart. Use arrow keys to inspect bars. Last visible close ' +
               format.format(latest.close)
             }
             onKeyDown={(e) => {
+              if (pick && e.key === 'Enter') {
+                setSelected(focus.close);
+                return;
+              }
               if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
                 e.preventDefault();
                 setCursor(
@@ -217,10 +357,11 @@ export default function Chart({ samples, levels }: Props) {
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture?.(e.pointerId);
               pointers.current.set(e.pointerId, [e.clientX, e.clientY]);
+              tap.current = pointers.current.size === 1 ? { x: e.clientX, y: e.clientY } : null;
               inspect(e);
             }}
             onPointerMove={inspect}
-            onPointerUp={release}
+            onPointerUp={finish}
             onPointerCancel={release}
             onPointerLeave={(e) => {
               if (e.pointerType === 'mouse') setCursor(null);
@@ -288,6 +429,25 @@ export default function Chart({ samples, levels }: Props) {
                 </g>
               );
             })}
+            {lines.map((k, i) => (
+              <path
+                key={k}
+                d={path(k, y)}
+                fill="none"
+                stroke={i === 1 ? 'var(--muted)' : 'var(--accent)'}
+                strokeWidth="1.5"
+              />
+            ))}
+            {pick && selected && onLimit && (
+              <line
+                x1={0}
+                x2={plot}
+                y1={y(selected)}
+                y2={y(selected)}
+                stroke="var(--accent)"
+                strokeWidth="2"
+              />
+            )}
             {levels
               .filter((l) => l.price >= bottom && l.price <= top)
               .map((l, i) => (
@@ -336,6 +496,37 @@ export default function Chart({ samples, levels }: Props) {
         )}
       </div>
       <div className="stc-readout">
+        {oscillator.length > 0 && focus && (
+          <>
+            <span>
+              {osc === 'MACD' ? 'MACD 12/26/9' : 'RSI 14'} ·{' '}
+              {oscillator.map((k) => focus[k]?.toFixed(2) ?? 'warming up').join(' / ')}
+            </span>
+            {/* eslint-disable-next-line no-restricted-syntax -- Indicator time series. */}
+            <svg width="100%" height="60" aria-label={osc}>
+              {(osc === 'RSI 14' ? [30, 70] : [0]).map((n) => (
+                <line
+                  key={n}
+                  x1="0"
+                  x2={plot}
+                  y1={oy(n)}
+                  y2={oy(n)}
+                  stroke="var(--line)"
+                  strokeDasharray="4 3"
+                />
+              ))}
+              {oscillator.map((k, i) => (
+                <path
+                  key={k}
+                  d={path(k, oy)}
+                  fill="none"
+                  stroke={i ? 'var(--up)' : 'var(--accent)'}
+                  strokeWidth="1.5"
+                />
+              ))}
+            </svg>
+          </>
+        )}
         {visible.length === 1 && <span>First bar · building history</span>}
         {latest && !volumeMax && <span>Sampled prices · no volume feed</span>}
         {levels

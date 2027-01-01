@@ -157,3 +157,65 @@ test('definitive failure and conflicting evidence never credit an account', (t) 
     assert(!db.reserve(x, 300, controls));
   }
 });
+
+import { canReserve, canUseGrant } from '../scripts/sats-tap-policy.mjs';
+const policy = {
+  account: 'user-a',
+  venue: 'paper',
+  mode: 'active',
+  deposit: true,
+  withdrawal: true,
+  walletDestination: 'own-wallet',
+  venueDestination: 'own-venue',
+};
+const intent = { ...transfer, venue: 'paper', maxFee: 20, destination: 'own-venue' };
+const proof = { ...intent, userVerified: true, revoked: false, channel: 'wallet-passkey' };
+test('simulated approvals bind costs, destination and account before durable reservation', (t) => {
+  const db = ledger(t);
+  db.prepare(intent);
+  for (const patch of [
+    { destination: 'elsewhere' },
+    { maxFee: 21 },
+    { venue: 'wrong' },
+    { revoked: true },
+    { userVerified: false },
+    { channel: 'venue-hosted' },
+    { amount: 100 },
+  ])
+    assert.equal(canReserve(intent, { ...proof, ...patch }, policy, 100), false);
+  assert(!canReserve(intent, proof, policy, 500));
+  assert(db.reserve(intent, 100, { deposit: true, approved: canReserve(intent, proof, policy, 100) }));
+  db.restart();
+  assert(!db.reserve(intent, 101, { deposit: true, approved: canReserve(intent, proof, policy, 101) }));
+});
+test('withdrawal only requires separate hosted approval and a bound wallet', () => {
+  const stopped = { ...policy, mode: 'withdrawal-only' };
+  const out = { ...intent, direction: 'withdrawal', destination: 'own-wallet' };
+  const auth = { ...proof, ...out, channel: 'venue-hosted' };
+  assert(!canReserve(intent, proof, stopped, 100));
+  assert(canReserve(out, auth, stopped, 100));
+  assert(!canReserve(out, auth, { ...stopped, walletDestination: 'other' }, 100));
+  assert(!canReserve(out, { ...auth, channel: 'wallet-passkey' }, stopped, 100));
+});
+test('revocation and emergency settings constrain the simulated order grant', () => {
+  const grant = {
+    account: policy.account,
+    venue: 'paper',
+    expires: 500,
+    revoked: false,
+    scopes: ['read', 'open', 'reduce'],
+  };
+  assert(canUseGrant(grant, policy, 'open', 100));
+  for (const patch of [
+    { account: 'other' },
+    { revoked: true },
+    { expires: 100 },
+    { scopes: ['open', 'withdrawal'] },
+  ])
+    assert(!canUseGrant({ ...grant, ...patch }, policy, 'open', 100));
+  const reduce = { ...policy, mode: 'reduce-only' };
+  assert(canUseGrant(grant, reduce, 'reduce', 100));
+  assert(!canUseGrant(grant, reduce, 'open', 100));
+  assert(!canUseGrant(grant, { ...policy, mode: 'withdrawal-only' }, 'reduce', 100));
+  assert(!canUseGrant(grant, policy, 'withdrawal', 100));
+});

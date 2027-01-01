@@ -21,15 +21,30 @@ export function sample(data: Snapshot, currency: string): Sample {
     fiat: typeof fiat === 'number' && Number.isFinite(fiat) && fiat > 0 ? fiat : 0,
   };
 }
-export type Session = { book: Book; samples: Sample[]; paused: number; cap: number };
+export type Session = {
+  lossLimit?: number;
+  alert?: { price: number; above: boolean };
+  triggered?: number;
+  book: Book;
+  samples: Sample[];
+  paused: number;
+  cap: number;
+};
 export function start(): Session {
   return { book: initial(), samples: [], paused: 0, cap: 100 };
 }
-export function read(): Session {
-  const raw = localStorage.getItem(key);
+export function read(storageKey = key): Session {
+  const raw = localStorage.getItem(storageKey);
   if (raw === null) return start();
   const s = JSON.parse(raw);
   if (
+    (s.lossLimit !== undefined && ![0, 1000, 2500, 5000, 10000].includes(s.lossLimit)) ||
+    (s.alert !== undefined &&
+      (!s.alert ||
+        !Number.isFinite(s.alert.price) ||
+        s.alert.price <= 0 ||
+        typeof s.alert.above !== 'boolean')) ||
+    (s.triggered !== undefined && (!Number.isFinite(s.triggered) || s.triggered <= 0)) ||
     !Array.isArray(s.samples) ||
     s.samples.length > 1500 ||
     !s.samples.every(

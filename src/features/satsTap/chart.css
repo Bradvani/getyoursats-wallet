@@ -93,3 +93,25 @@ dialog.stc .stc-frame svg {
     sans-serif;
   font-variant-numeric: tabular-nums;
 }
+.stc-actions {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.st-shell .stc-actions :is(select, button) {
+  padding: 5px 7px;
+  font-size: 12px;
+  min-height: 36px;
+  max-width: 100%;
+}
+.stc-actions button {
+  margin-left: auto;
+  color: var(--ink);
+  border-color: var(--accent);
+}
+.stc-actions button[aria-pressed='true'] {
+  color: #151619;
+  background: var(--accent);
+}

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { tick } from './engine';
+import { enforce, observe, exercisePoint, exerciseStart } from './journal';
 import { fresh, key, read, sample, start, type Session, type Snapshot } from './practice';
 
-export function usePractice(currency: string, fallback?: Snapshot) {
+export function usePractice(currency: string, fallback?: Snapshot, exercise = false) {
+  const storageKey = exercise ? key + '.exercise' : key;
   const [session, setSession] = useState(start);
   const [error, setError] = useState('');
   const [locked, setLocked] = useState('Loading local account…');
@@ -14,22 +15,26 @@ export function usePractice(currency: string, fallback?: Snapshot) {
   useEffect(() => {
     last.current = fallback;
   }, [fallback]);
-  const commit = useCallback((action: (s: Session) => Session) => {
-    if (!owner.current) return false;
-    try {
-      const next = action(current.current);
-      if (next === current.current) return true;
-      localStorage.setItem(key, JSON.stringify(next));
-      current.current = next;
-      setSession(next);
-      return true;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save this change.');
-      return false;
-    }
-  }, []);
+  const commit = useCallback(
+    (action: (s: Session) => Session) => {
+      if (!owner.current) return false;
+      try {
+        const changed = action(current.current);
+        const next = enforce(changed, changed.book.time);
+        if (next === current.current) return true;
+        localStorage.setItem(storageKey, JSON.stringify(next));
+        current.current = next;
+        setSession(next);
+        return true;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not save this change.');
+        return false;
+      }
+    },
+    [storageKey],
+  );
   const refresh = useCallback(async () => {
-    if (!owner.current || document.hidden) return;
+    if (exercise || !owner.current || document.hidden) return;
     let quote;
     try {
       const r = await fetch('/api/market-rates', {
@@ -56,10 +61,10 @@ export function usePractice(currency: string, fallback?: Snapshot) {
     const q = quote;
     commit((s) => {
       if (q.time <= (s.samples[s.samples.length - 1]?.time ?? 0) || q.time <= s.book.time) return s;
-      return { ...s, book: tick(s.book, q.price, q.time), samples: [...s.samples.slice(-1499), q] };
+      return observe(s, q);
     });
     setClock(Date.now());
-  }, [commit, currency]);
+  }, [commit, currency, exercise]);
   useEffect(() => {
     let active = true;
     let release = () => {};
@@ -77,14 +82,15 @@ export function usePractice(currency: string, fallback?: Snapshot) {
         setLocked('Practice needs a browser with Web Locks.');
         return;
       }
-      await navigator.locks.request(key, { ifAvailable: true }, async (lock) => {
+      await navigator.locks.request(storageKey, { ifAvailable: true }, async (lock) => {
         if (!active) return;
         if (!lock) {
           setLocked('Practice is open in another tab. Close it and reopen here.');
           return;
         }
         try {
-          current.current = read();
+          current.current = read(storageKey);
+          if (exercise && !current.current.samples.length) current.current = exerciseStart(current.current);
         } catch {
           setLocked('Cannot read this device’s practice account. Saved data was left untouched.');
           return;
@@ -116,8 +122,22 @@ export function usePractice(currency: string, fallback?: Snapshot) {
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('pagehide', leave);
     };
-  }, [refresh]);
+  }, [refresh, storageKey, exercise]);
   const quote = session.samples[session.samples.length - 1];
-  const price = quote && !offline && fresh(quote.time, clock) && !locked ? quote.price : 0;
-  return { session, commit, clock, error, setError, price, quote, offline, locked, refresh };
+  const price = quote && !offline && (exercise || fresh(quote.time, clock)) && !locked ? quote.price : 0;
+  const advance = () =>
+    exercise && commit((s) => observe(s, exercisePoint(1 + (s.book.time - exercisePoint(0).time) / 60000)));
+  return {
+    session,
+    commit,
+    clock: exercise ? session.book.time : clock,
+    advance,
+    error,
+    setError,
+    price,
+    quote,
+    offline,
+    locked,
+    refresh,
+  };
 }

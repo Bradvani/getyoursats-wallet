@@ -312,3 +312,74 @@ dialog.st-shell {
     font-size: 12px;
   }
 }
+.st-ticket {
+  scroll-margin-top: 84px;
+}
+.st-guide {
+  margin: 12px 0;
+  padding: 12px 16px;
+  border-left: 3px solid var(--accent);
+  background: var(--input);
+  border-radius: 4px 12px 12px 4px;
+}
+.st-market details {
+  margin: 10px 0;
+}
+.st-market details button {
+  margin: 8px 6px 8px 0;
+}
+.st-market .st-inline button.st-primary {
+  background: var(--accent);
+  color: #141414;
+}
+@media (orientation: landscape) and (min-width: 680px) and (max-height: 540px) {
+  .st-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 290px;
+  }
+  .st-head {
+    position: static;
+  }
+  .st-market,
+  .st-ticket,
+  .st-ledger {
+    padding: 10px;
+  }
+  .st-ticket {
+    grid-column: 2;
+    grid-row: 1/3;
+  }
+}
+.st-shell .st-market .st-inline button.st-primary {
+  width: auto;
+  min-height: 36px;
+  padding: 8px 11px;
+  font-size: 13px;
+}
+.st-market .st-archive input {
+  font-size: 13px;
+  text-align: left;
+  max-width: 100%;
+}
+.st-shell .st-market summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+}
+.st-guide small {
+  display: block;
+}
+@media (max-width: 480px) {
+  .st-head .st-inline {
+    gap: 5px;
+  }
+  .st-head .st-chip {
+    font-size: 9px;
+  }
+  .st-head button {
+    padding: 4px 6px;
+  }
+  .st-guide {
+    font-size: 12px;
+  }
+}
