@@ -6,7 +6,10 @@ export default function Preview() {
   const [open, setOpen] = useState(true);
   return open ? (
     <Terminal
-      scenarioOnly={window.location.protocol === 'file:'}
+      startInScenario
+      scenarioOnly={
+        window.location.protocol === 'file:' || document.documentElement.hasAttribute('data-offline')
+      }
       currency="USD"
       onClose={() => setOpen(false)}
     />

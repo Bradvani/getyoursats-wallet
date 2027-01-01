@@ -4,7 +4,9 @@ import { fresh, key, read, sample, start, type Session, type Snapshot } from './
 
 export function usePractice(currency: string, fallback?: Snapshot, exercise = false) {
   const storageKey = exercise ? key + '.exercise' : key;
-  const [session, setSession] = useState(start);
+  const [session, setSession] = useState(() => (exercise ? exerciseStart(start()) : start()));
+  const [temporary, setTemporary] = useState(false);
+  const memory = useRef(false);
   const [error, setError] = useState('');
   const [locked, setLocked] = useState('Loading local account…');
   const [clock, setClock] = useState(Date.now);
@@ -22,7 +24,7 @@ export function usePractice(currency: string, fallback?: Snapshot, exercise = fa
         const changed = action(current.current);
         const next = enforce(changed, changed.book.time);
         if (next === current.current) return true;
-        localStorage.setItem(storageKey, JSON.stringify(next));
+        if (!memory.current) localStorage.setItem(storageKey, JSON.stringify(next));
         current.current = next;
         setSession(next);
         return true;
@@ -77,15 +79,38 @@ export function usePractice(currency: string, fallback?: Snapshot, exercise = fa
       setClock(Date.now());
       void refresh();
     }
+    function unavailable() {
+      if (!active) return;
+      if (!exercise) {
+        setLocked('Local account unavailable. Check browser storage permissions.');
+        return;
+      }
+      // Only synthetic sessions may run without a lock. Never write to a shared account.
+      memory.current = true;
+      owner.current = true;
+      setTemporary(true);
+      setLocked('');
+    }
     async function open() {
       if (!navigator.locks) {
-        setLocked('Practice needs a browser with Web Locks.');
+        unavailable();
         return;
       }
       await navigator.locks.request(storageKey, { ifAvailable: true }, async (lock) => {
         if (!active) return;
         if (!lock) {
           setLocked('Practice is open in another tab. Close it and reopen here.');
+          return;
+        }
+        try {
+          if (exercise) {
+            // Some embedded viewers expose storage but reject access or writes.
+            const probe = storageKey + '.probe';
+            localStorage.setItem(probe, '1');
+            localStorage.removeItem(probe);
+          }
+        } catch {
+          unavailable();
           return;
         }
         try {
@@ -104,9 +129,7 @@ export function usePractice(currency: string, fallback?: Snapshot, exercise = fa
         });
       });
     }
-    void open().catch(() => {
-      if (active) setLocked('Local account unavailable. Check browser storage permissions.');
-    });
+    void open().catch(unavailable);
     const timer = setInterval(() => setClock(Date.now()), 1000);
     const poll = setInterval(() => void refresh(), 30000);
     document.addEventListener('visibilitychange', wake);
@@ -132,6 +155,7 @@ export function usePractice(currency: string, fallback?: Snapshot, exercise = fa
     commit,
     clock: exercise ? session.book.time : clock,
     advance,
+    temporary,
     error,
     setError,
     price,

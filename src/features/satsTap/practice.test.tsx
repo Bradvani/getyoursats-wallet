@@ -77,7 +77,32 @@ it('steps an isolated scenario, invalidates stale reviews and resumes the spot a
   fireEvent.click(screen.getByText('Review long order'));
   fireEvent.click(screen.getByText('Confirm practice'));
   expect(read(key + '.exercise').book.positions).toHaveLength(1);
-  fireEvent.click(screen.getByText('Return to spot'));
+  fireEvent.click(screen.getByText('Spot practice'));
   await screen.findByRole('img', { name: /BTC\/USD/ });
   expect(read().book.positions).toHaveLength(0);
+});
+
+it('starts with an interactive chart even without Web Locks or an API', async () => {
+  Reflect.deleteProperty(navigator, 'locks');
+  render(<Terminal startInScenario currency="USD" onClose={vi.fn()} />);
+  await screen.findByText(/Temporary session/);
+  const chart = screen.getByRole('img', { name: /BTC\/USD/ });
+  expect(chart.querySelectorAll('rect').length).toBeGreaterThan(5);
+  const initial = chart.getAttribute('aria-label');
+  fireEvent.click(screen.getByText('Next minute'));
+  expect(chart.getAttribute('aria-label')).not.toBe(initial);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(localStorage.length).toBe(0);
+});
+it('keeps the exercise separate when spot data is unavailable', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ ok: false })),
+  );
+  render(<Terminal currency="USD" onClose={vi.fn()} />);
+  await screen.findByText('Spot feed unavailable');
+  expect(screen.getByText('Review long order')).toBeDisabled();
+  fireEvent.click(screen.getByText('Open simulated chart'));
+  await screen.findByRole('img', { name: /BTC\/USD/ });
+  expect(read().samples).toHaveLength(0);
 });

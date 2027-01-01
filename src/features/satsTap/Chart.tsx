@@ -74,7 +74,10 @@ export default function Chart({ samples, levels, onLimit }: Props) {
   const pinch = useRef({ distance: 0, zoom: 1 });
   useEffect(() => {
     const dialog = modal.current;
-    if (full) dialog?.showModal();
+    if (full && dialog) {
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.open = true;
+    }
     const el = frame.current;
     const observer =
       typeof ResizeObserver === 'undefined'
@@ -88,7 +91,7 @@ export default function Chart({ samples, levels, onLimit }: Props) {
     return () => {
       observer?.disconnect();
       tracked.clear();
-      dialog?.close();
+      dialog?.close?.();
     };
   }, [full]);
 

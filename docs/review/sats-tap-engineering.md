@@ -85,3 +85,9 @@ Tap limit and select a chart price, then copy it into the ticket. The chosen sid
 The offline policy model in scripts/sats-tap-policy.mjs tests assumed verified approvals and revocation, fee caps, withdrawal-only and reduce-only controls. It cannot authenticate users, enforce server-side permissions or send payments. Live execution remains disabled.
 
 Focused checks passed locally with 40 practice tests, 34 Node diagnostics and two separate disclosure tests. Standalone TypeScript, feature lint and production-mode preview build passed. Chromium emulation covered 320, 375, 760 landscape and 1280 CSS pixels for local file and served scenarios. Physical-device QA, provider authorisation and independent review remain open.
+
+## 2 January 2027 | Standalone chart startup
+
+Build with `npx vite build -c sats-tap.config.mjs`, then run `node scripts/sats-tap-package.mjs` to generate dist/Sats-Tap-Practice.html. The packaged terminal always uses the synthetic scenario, including when shown via HTTPS. A static chart remains visible if scripts cannot run. The served standalone preview starts in the scenario and can switch to spot. The integrated wallet keeps spot as its default and offers a separate simulated chart when the feed is unavailable. No synthetic observations enter the spot account.
+
+When Web Locks or browser storage are unavailable, a temporary scenario can run without persistence. Existing locks and unreadable saved sessions stay protected. The temporary scenario is discarded on exit.

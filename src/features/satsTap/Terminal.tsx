@@ -43,9 +43,15 @@ function download(text: string, name: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-type Options = { scenarioOnly?: boolean; currency: string; onClose: () => void; fallback?: Snapshot };
+type Options = {
+  startInScenario?: boolean;
+  scenarioOnly?: boolean;
+  currency: string;
+  onClose: () => void;
+  fallback?: Snapshot;
+};
 export default function Terminal(props: Options) {
-  const [exercise, setExercise] = useState(!!props.scenarioOnly);
+  const [exercise, setExercise] = useState(!!props.scenarioOnly || !!props.startInScenario);
   return (
     <Desk key={String(exercise)} {...props} exercise={exercise} switchMode={() => setExercise(!exercise)} />
   );
@@ -59,8 +65,20 @@ function Desk({
   fallback,
 }: Options & { exercise: boolean; switchMode: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { session, commit, clock, error, setError, price, quote, offline, locked, refresh, advance } =
-    usePractice(currency, fallback, exercise);
+  const {
+    session,
+    commit,
+    clock,
+    error,
+    setError,
+    price,
+    quote,
+    offline,
+    locked,
+    refresh,
+    advance,
+    temporary,
+  } = usePractice(currency, fallback, exercise);
   const { book, samples, cap, paused } = session;
   const [side, setSide] = useState<Side>('Long');
   const [margin, setMargin] = useState('10000');
@@ -83,8 +101,9 @@ function Desk({
   const [delta, setDelta] = useState('1000');
   useEffect(() => {
     const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
+    if (typeof el.showModal === 'function') el.showModal();
+    else el.open = true;
+    return () => el.close?.();
   }, []);
   const first = samples[0]?.price;
   const change = first && price ? 100 * (price / first - 1) : 0;
@@ -196,7 +215,7 @@ function Desk({
               <div className="st-inline">
                 {!scenarioOnly && (
                   <button disabled={!!review} onClick={switchMode}>
-                    {exercise ? 'Return to spot' : 'Try scenario'}
+                    {exercise ? 'Spot practice' : 'Try scenario'}
                   </button>
                 )}
                 {exercise ? (
@@ -220,7 +239,10 @@ function Desk({
                         ? 'Advance one minute at a time to watch for a fill.'
                         : 'Start with 2× leverage. Try a protective stop before confirming.'}
                 </div>
-                <small>Time advances only when you step.</small>
+                <small>
+                  Time advances only when you step.
+                  {temporary ? ' Temporary session. Changes disappear on exit.' : ''}
+                </small>
               </div>
             )}
             <div className="st-inline">
@@ -238,19 +260,28 @@ function Desk({
                 : 'Price unavailable'}{' '}
               {offline ? '· Feed interrupted' : ''}
             </small>
-            <Chart
-              samples={chartSamples}
-              levels={levels}
-              onLimit={
-                price && !review
-                  ? (value) => {
-                      setLimit(value.toFixed(2));
-                      setNotice('Limit added. Check direction and review the order.');
-                      requestAnimationFrame(() => ticketRef.current?.scrollIntoView?.({ block: 'start' }));
-                    }
-                  : undefined
-              }
-            />
+            {!exercise && !samples.length && (
+              <div className="st-guide" role="status">
+                <b>{offline ? 'Spot feed unavailable' : locked || 'Connecting to the spot feed…'}</b>
+                <div>Open the simulated chart to practice without a connection.</div>
+                <button onClick={switchMode}>Open simulated chart</button>
+              </div>
+            )}
+            {samples.length > 0 && (
+              <Chart
+                samples={chartSamples}
+                levels={levels}
+                onLimit={
+                  price && !review
+                    ? (value) => {
+                        setLimit(value.toFixed(2));
+                        setNotice('Limit added. Check direction and review the order.');
+                        requestAnimationFrame(() => ticketRef.current?.scrollIntoView?.({ block: 'start' }));
+                      }
+                    : undefined
+                }
+              />
+            )}
             {session.triggered !== undefined && (
               <button
                 role="status"
