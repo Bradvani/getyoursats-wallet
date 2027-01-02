@@ -170,6 +170,37 @@ describe('send authorization at wallet connection boundaries', () => {
     expect(mocks.clearMnemonic).not.toHaveBeenCalled();
   });
 
+  it.each(['disposable extra word', ' '])('rejects a browser restore that would lose its passphrase (%#)', async passphrase => {
+    const {result} = await mount();
+    await act(async () => {
+      await expect(result.current.connectWallet({type: 'mnemonic', mnemonic: seed.mnemonic, passphrase}, true))
+        .rejects.toThrow('passphrase');
+    });
+    expect(mocks.connect).not.toHaveBeenCalled();
+    expect(mocks.saveMnemonic).not.toHaveBeenCalled();
+    expect(mocks.clearMnemonic).not.toHaveBeenCalled();
+    expect(result.current.sdk).toBeNull();
+  });
+
+  it('restores a browser phrase with an explicitly empty passphrase', async () => {
+    const {result} = await mount();
+    await act(async () => {
+      await result.current.connectWallet({type: 'mnemonic', mnemonic: seed.mnemonic, passphrase: ''}, true);
+    });
+    expect(mocks.saveMnemonic).toHaveBeenCalledWith(seed.mnemonic);
+    expect(result.current.isConnected).toBe(true);
+  });
+
+  it('passes the complete native restore to the device vault', async () => {
+    const {result} = await mount();
+    mocks.native.mockReturnValue(true);
+    mocks.deviceSupported.mockReturnValue(true);
+    const protectedSeed: Seed = {type: 'mnemonic', mnemonic: seed.mnemonic, passphrase: 'fixture only'};
+    await act(async () => { await result.current.connectWallet(protectedSeed, true); });
+    expect(mocks.deviceStore).toHaveBeenCalledWith(protectedSeed);
+    expect(mocks.saveMnemonic).not.toHaveBeenCalled();
+  });
+
   it('reconnects an unchanged saved phrase without rewriting it', async () => {
     mocks.savedMnemonic.mockReturnValue(seed.mnemonic);
     const {result} = renderHook(() => useBreezSdk(vi.fn()));

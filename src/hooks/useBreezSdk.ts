@@ -535,6 +535,13 @@ export function useBreezSdk(
       }
       setConfig(cfg);
 
+      // The browser fallback stores only the words. Reopening them without
+      // the passphrase would derive a different wallet, even for whitespace.
+      if (!Capacitor.isNativePlatform() && passkeyLabel == null && seed.type === 'mnemonic' && seed.passphrase) {
+        const message = 'This browser cannot restore a wallet with a recovery passphrase. Use a wallet that supports both your recovery words and passphrase.';
+        showToast('error', 'Passphrase required', message);
+        throw new Error(message);
+      }
       const wasSaved = checkBrowserRecovery(seed, passkeyLabel);
       // connectSdk() = Spark auth + initial wallet sync (no Nostr; the label
       // publish was already kicked off, fire-and-forget, inside register()).
