@@ -52,10 +52,23 @@ function show(client: BreezSdk) {
   return {...view, onClose};
 }
 
+async function showReadySheet(client: BreezSdk) {
+  // react-modal-sheet 5.6 polls for its container even after unmount.
+  // Let the real lookup finish while the sheet and document still exist.
+  const lookup = vi.spyOn(document, 'getElementsByClassName');
+  try {
+    const view = show(client);
+    await waitFor(() => expect(lookup).toHaveBeenCalledWith('react-modal-sheet-container'));
+    return view;
+  } finally {
+    lookup.mockRestore();
+  }
+}
+
 async function ready() {
   const raw = createMockClient({parse: vi.fn().mockResolvedValue(parsed)});
   const client = await withPasskeySendAuthorization(raw, {seed, label: 'Primary', rpId: 'wallet.getyoursats.com'});
-  const view = show(client);
+  const view = await showReadySheet(client);
   fireEvent.change(await screen.findByLabelText('Amount'), {target: {value: '1000'}});
   fireEvent.click(screen.getByText('Continue', {selector: 'button'}));
   const confirm = await screen.findByTestId('send-confirm-button');
