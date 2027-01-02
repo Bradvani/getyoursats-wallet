@@ -21,6 +21,21 @@ describe('durable direct payment authorization',()=>{
     expect(paymentRecipient(payment,identity)).toBe('alice@getyoursats.com');
     await expect(checkGysPaymentIntent(identity,missing)).resolves.toBeUndefined();
   });
+  it('settles the matching receipt even when the recipient metadata rewrite fails',async()=>{
+    await reserveGysPaymentIntent(identity,intent,missing);
+    const receipt={id:intent.id,status:'completed',paymentType:'send',method:'spark',details:{type:'spark'},amount:100n} as Payment;
+    const denied=vi.fn(()=>{throw new Error('Quota exceeded');});
+    const write=vi.spyOn(localStorage,'setItem').mockImplementationOnce(denied);
+    try{
+      await finishGysPaymentIntent(identity,intent.id,receipt);
+      expect(denied).toHaveBeenCalledOnce();
+    }finally{
+      write.mockRestore();
+    }
+    expect(hasPendingGysPaymentIntent()).toBe(false);
+    expect(paymentRecipient(receipt,identity)).toBe(intent.recipient);
+    expect(paymentRecipient({...receipt,amount:101n},identity)).toBeUndefined();
+  });
   it('keeps uncertain sends blocked across a new invocation and a different recipient',async()=>{
     await reserveGysPaymentIntent(identity,intent,missing);
     await expect(checkGysPaymentIntent(identity,missing)).rejects.toThrow('Check payment history');
