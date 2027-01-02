@@ -59,6 +59,16 @@ describe('amount entry preserves monetary intent', () => {
       expect(parseAmountToSats(normalized, true, 100000)).toBeNull();
     },
   );
+  it.each(['0,500', '00,123', '000,001'])('keeps a decimal comma after zero nonpayable in sats: %s', raw => {
+    const normalized = normalizeIntegerInput(raw);
+    expect(normalized).toBe(raw);
+    expect(validAmountInput(normalized, 0)).toBe(false);
+    expect(parseAmountToSats(normalized, false, 0)).toBeNull();
+    expect(normalizeDecimalInput(raw)).toBe(raw.replace(',', '.'));
+  });
+  it('still accepts a nonzero thousands group in sats', () => {
+    expect(parseAmountToSats(normalizeIntegerInput('1,234'), false, 0)).toBe(1234n);
+  });
   it('enforces the selected currency precision', () => {
     expect(validAmountInput('1.23', 0)).toBe(false);
     expect(validAmountInput('1.234', 2)).toBe(false);
